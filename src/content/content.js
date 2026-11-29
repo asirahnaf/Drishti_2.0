@@ -22,6 +22,7 @@
     SET_SETTINGS: "drishti:set-settings",
     CAPTURE_SCREENSHOT: "drishti:capture-screenshot",
     NAVIGATE: "drishti:navigate",
+    TAB: "drishti:tab", // must match service-worker.js MSG.TAB
   };
 
   const HOST_ID = "drishti-host";
@@ -296,7 +297,35 @@
     }
   }
 
-  // Perform Contextual Site Search
+  // Search-by-URL for well-known sites. Keys match SEARCH_SITES in voice-parser.js.
+  const enc = encodeURIComponent;
+  const SITE_SEARCH = {
+    youtube: { label: "YouTube", host: /(^|\.)youtube\.com$/, url: (q) => `https://www.youtube.com/results?search_query=${enc(q)}` },
+    wikipedia: {
+      label: "Wikipedia",
+      host: /(^|\.)wikipedia\.org$/,
+      // Keep the reader's language edition (bn.wikipedia.org); the portal has no search page.
+      url: (q, h) => {
+        const host = /^[a-z-]+\.wikipedia\.org$/.test(h) && !/^www\./.test(h) ? h : "en.wikipedia.org";
+        return `https://${host}/w/index.php?search=${enc(q)}`;
+      },
+    },
+    google: { label: "Google", host: /(^|\.)google\.[a-z.]+$/, url: (q) => `https://www.google.com/search?q=${enc(q)}` },
+    amazon: { label: "Amazon", host: /(^|\.)amazon\.[a-z.]+$/, url: (q, h) => `https://${/amazon\./.test(h) ? h : "www.amazon.com"}/s?k=${enc(q)}` },
+    reddit: { label: "Reddit", host: /(^|\.)reddit\.com$/, url: (q) => `https://www.reddit.com/search/?q=${enc(q)}` },
+    github: { label: "GitHub", host: /(^|\.)github\.com$/, url: (q) => `https://github.com/search?q=${enc(q)}` },
+    bing: { label: "Bing", host: /(^|\.)bing\.com$/, url: (q) => `https://www.bing.com/search?q=${enc(q)}` },
+    duckduckgo: { label: "DuckDuckGo", host: /(^|\.)duckduckgo\.com$/, url: (q) => `https://duckduckgo.com/?q=${enc(q)}` },
+    x: { label: "X", host: /(^|\.)(x|twitter)\.com$/, url: (q) => `https://x.com/search?q=${enc(q)}` },
+  };
+  SITE_SEARCH.twitter = SITE_SEARCH.x;
+
+  function currentSearchSite() {
+    const h = location.hostname;
+    return Object.keys(SITE_SEARCH).find((k) => SITE_SEARCH[k].host.test(h)) || null;
+  }
+
+  // Perform Contextual Site Search (unknown sites: use their on-page search box)
   function performSiteSearch(query, sidebar) {
     const searchInput = findSiteSearchInput();
     if (!searchInput) return false;
@@ -305,6 +334,8 @@
     const siteName = host.charAt(0).toUpperCase() + host.slice(1);
 
     sidebar.toast(`🔍 Searching ${siteName} for: "${query}"`, 3000);
+    // Our own focus() must not switch on dictation.
+    window.Drishti?.dictationInstance?.suppressAutoActivate?.(1500);
     setInputValue(searchInput, query);
 
     setTimeout(() => {
@@ -312,6 +343,30 @@
     }, 100);
 
     return true;
+  }
+
+  // Explicitly start dictation (voice "dictate" or Alt+D): the focused text field,
+  // else the first visible one.
+  function startDictationOnPage(sidebar) {
+    const dictation = window.Drishti?.dictationInstance;
+    if (!dictation) return;
+    const target = document.activeElement;
+    if (dictation._isEditable(target)) {
+      dictation.activate(target);
+      return;
+    }
+    const candidates = document.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]');
+    const candidate = Array.from(candidates).find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && dictation._isEditable(el);
+    });
+    if (candidate) {
+      dictation.suppressAutoActivate?.(500); // our focus() shouldn't double-activate
+      candidate.focus();
+      dictation.activate(candidate);
+    } else {
+      sidebar.toast("No text box found on this page.");
+    }
   }
 
   // Multimodal Voice Action Handler
@@ -326,6 +381,18 @@
         const query = cmd.query;
         if (!query) break;
 
+        // 1. Named site ("search youtube for X") or a known current site: open the
+        //    site's own search URL. DOM-independent, so site redesigns can't break it,
+        //    and it never focuses a text box (which used to switch on dictation).
+        const known = cmd.site ? SITE_SEARCH[cmd.site] && cmd.site : currentSearchSite();
+        if (known && !cmd.forceWeb) {
+          const url = SITE_SEARCH[known].url(query, location.hostname);
+          sidebar.toast(`🔍 Searching ${SITE_SEARCH[known].label} for: "${query}"`, 2500);
+          send(MSG.NAVIGATE, { url });
+          break;
+        }
+
+        // 2. Unknown site: try its on-page search box. 3. Fall back to Google.
         let handledOnSite = false;
         if (!cmd.forceWeb) {
           handledOnSite = performSiteSearch(query, sidebar);
@@ -403,7 +470,22 @@
         window.Drishti?.hintsInstance?.show();
         break;
       case "click-link":
+        // A deliberate click: if it lands in a text box, dictation may switch on.
+        window.Drishti?.dictationInstance?.noteUserIntent?.();
         window.Drishti?.hintsInstance?.click(cmd.number);
+        break;
+      case "tab":
+        send(MSG.TAB, { op: cmd.op, index: cmd.index, url: cmd.url, query: cmd.query })
+          .then((res) => {
+            if (!res?.ok) sidebar.toast(`Tab: ${res?.error || "failed"}`, 3000);
+            else if (res.reachable === false) {
+              sidebar.toast("This tab is a browser page — Drishti can't run there", 4000);
+            }
+          })
+          .catch((err) => sidebar.toast(`Tab: ${err?.message || err}`, 3000));
+        break;
+      case "dictation-start":
+        startDictationOnPage(sidebar);
         break;
       case "hide-links":
         window.Drishti?.hintsInstance?.hide();
@@ -638,35 +720,53 @@
         stopAudioProcessor: () => gaze?.stopAudio?.(),
       });
 
-      // Auto-resume voice across page navigations & new tabs if enabled
-      if (settings.voiceEnabled) {
-        console.log("[Drishti] Auto-resuming Voice from saved settings");
-        voice.start().then((on) => {
+      // voiceWanted = the user's saved choice (shared by all tabs). Only the VISIBLE
+      // tab actually listens: Chrome/Edge allow one speech recognizer at a time, and
+      // background tabs used to keep cancelling the foreground one ("Error: aborted").
+      let voiceWanted = !!settings.voiceEnabled;
+      const isVisible = () => document.visibilityState === "visible";
+
+      const resumeVoice = (reason) => {
+        if (!voiceWanted || voice.active || !isVisible()) return;
+        voice.start(false).then((on) => {
           sidebar.setVoiceState(on);
-        }).catch((err) => {
-          console.warn("[Drishti] Auto-resume voice failed:", err);
-        });
+          if (on) sidebar.toast(`🎙️ Voice ${reason} — say "help" for commands (Alt+V turns it off)`, 3500);
+        }).catch((err) => console.warn("[Drishti] voice resume failed:", err));
+      };
+
+      // Auto-resume across page loads (only in the tab you are looking at)
+      if (voiceWanted) {
+        console.log("[Drishti] Auto-resuming Voice from saved settings");
+        resumeVoice("resumed");
       }
 
-      sidebar.onVoiceToggle(async () => {
+      document.addEventListener("visibilitychange", () => {
+        if (isVisible()) {
+          resumeVoice("on in this tab");
+        } else if (voice.active) {
+          voice.stop(); // pause only; voiceWanted (the saved setting) is unchanged
+          sidebar.setVoiceState(false);
+        }
+      });
+
+      const toggleVoice = async () => {
         const on = await voice.toggle();
+        voiceWanted = on;
         sidebar.setVoiceState(on);
         try {
           await send(MSG.SET_SETTINGS, { patch: { voiceEnabled: on } });
         } catch (e) {
           /* best effort */
         }
-      });
+      };
+
+      sidebar.onVoiceToggle(toggleVoice);
 
       // Quick keyboard shortcut Alt+V to toggle voice
-      window.addEventListener("keydown", async (e) => {
+      window.addEventListener("keydown", (e) => {
         if (e.altKey && (e.key === "v" || e.key === "V")) {
           e.preventDefault();
-          const on = await voice.toggle();
-          sidebar.setVoiceState(on);
-          try {
-            await send(MSG.SET_SETTINGS, { patch: { voiceEnabled: on } });
-          } catch (e) {}
+          toggleVoice();
         }
       });
 
@@ -698,9 +798,10 @@
           if (area === "local" && changes["drishti:settings"]) {
             const next = changes["drishti:settings"].newValue;
             if (next && typeof next.voiceEnabled === "boolean") {
-              if (next.voiceEnabled && !voice.active) {
-                voice.start().then((on) => sidebar.setVoiceState(on));
-              } else if (!next.voiceEnabled && voice.active) {
+              voiceWanted = next.voiceEnabled;
+              if (voiceWanted) {
+                resumeVoice("on"); // no-op unless this tab is visible
+              } else if (voice.active) {
                 voice.stop();
                 sidebar.setVoiceState(false);
               }
@@ -771,19 +872,7 @@
       window.addEventListener("keydown", (e) => {
         if (e.altKey && (e.key === "d" || e.key === "D")) {
           e.preventDefault();
-          const target = document.activeElement;
-          if (dictation._isEditable(target)) {
-            dictation.activate(target);
-          } else {
-            // Find first visible input/textarea on page
-            const candidate = document.querySelector('textarea, input[type="text"], input:not([type]), [contenteditable="true"]');
-            if (candidate) {
-              candidate.focus();
-              dictation.activate(candidate);
-            } else {
-              sidebar.toast("No editable field found on page.");
-            }
-          }
+          startDictationOnPage(sidebar);
         }
       });
     }

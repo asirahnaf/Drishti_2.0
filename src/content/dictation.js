@@ -229,13 +229,55 @@
       this.sendBtn?.addEventListener("click", () => this.confirmAndSend());
     }
 
+    /**
+     * Auto-activate dictation only when the USER put the cursor in a text box.
+     *
+     * It used to activate on ANY focus, which trapped voice in dictation mode:
+     * Wikipedia/Google autofocus their search box on page load, and Drishti's own
+     * "search …" command focuses the site's search box. In dictation mode every
+     * command ("search …", "scroll down") was typed instead of executed.
+     * Now: no search boxes, and only within 1.5 s of a real click, key press or a
+     * voice "click N". Voice "dictate" / Alt+D still start dictation explicitly.
+     */
     _bindFocusListeners() {
+      this._lastIntentAt = 0;
+      this._suppressUntil = 0;
+      const markIntent = () => this.noteUserIntent();
+      document.addEventListener("pointerdown", markIntent, { capture: true, passive: true });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Tab" || e.key === "Enter" || e.key === " ") markIntent();
+      }, { capture: true, passive: true });
+
       document.addEventListener("focusin", (e) => {
         const target = e.target;
-        if (this._isEditable(target)) {
-          this.activate(target);
-        }
+        const now = Date.now();
+        if (!this._isEditable(target)) return;
+        if (this._isSearchField(target)) return; // "search …" handles search boxes
+        if (now < this._suppressUntil) return; // focus caused by Drishti itself
+        if (now - this._lastIntentAt > 1500) return; // autofocus / script focus
+        if (this.isActive && this.activeInput === target) return;
+        this.activate(target);
       }, { passive: true });
+    }
+
+    /** Call when the user deliberately targets an element (click, voice "click N"). */
+    noteUserIntent() {
+      this._lastIntentAt = Date.now();
+    }
+
+    /** Ignore focus events for ms milliseconds (Drishti is focusing a field itself). */
+    suppressAutoActivate(ms = 1000) {
+      this._suppressUntil = Date.now() + ms;
+    }
+
+    _isSearchField(el) {
+      if (!el || el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") return false;
+      const attr = (n) => (el.getAttribute(n) || "").toLowerCase();
+      if (attr("type") === "search" || attr("role") === "searchbox" || attr("enterkeyhint") === "search") return true;
+      if (el.closest?.('form[role="search"], [role="search"]')) return true;
+      if (/^(q|s|query|search|search_query|searchinput|search-input)$/.test(attr("name")) ||
+          /search/.test(attr("id"))) return true;
+      return /search/.test(attr("placeholder")) || /search/.test(attr("aria-label"));
     }
 
     _isEditable(el) {
@@ -263,7 +305,7 @@
 
       // Instruct voice engine to switch into Dictation Mode
       this.voiceEngine?.setDictationMode(true);
-      this.toast("🎙️ Dictation active: Speak comment or message", 2500);
+      this.toast("🎙️ Dictation on — speak to type. Say \"send\" to post, \"done\" to exit", 3500);
     }
 
     close() {

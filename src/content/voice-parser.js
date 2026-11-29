@@ -92,6 +92,17 @@
     return null;
   }
 
+  const ORDINAL_WORDS = {
+    first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7,
+    eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12,
+  };
+  /** "3rd" → 3, "third" → 3, "21st" → 21. Returns null otherwise. */
+  function parseOrdinal(s) {
+    const m = s.match(/^(\d{1,2})(?:st|nd|rd|th)$/);
+    if (m) return parseInt(m[1], 10);
+    return ORDINAL_WORDS[s] ?? null;
+  }
+
   /** Resolve a spoken navigation target to a URL, or null if it is not a site. */
   function resolveSite(target) {
     const t = target
@@ -110,6 +121,10 @@
   }
 
   const has = (text, re) => re.test(text);
+
+  // Sites whose search can be opened by URL (content.js holds the URL templates).
+  const SEARCH_SITES = ["youtube", "wikipedia", "google", "amazon", "reddit", "github", "bing", "duckduckgo", "twitter", "x"];
+  const compactName = (s) => s.replace(/^the /, "").replace(/\s+/g, "");
 
   /**
    * @param {string} rawText            final transcript from SpeechRecognition
@@ -136,8 +151,8 @@
     if (/^(?:help|commands|voice commands|show commands|what can i say)$/.test(text)) {
       return {
         action: "help",
-        toast: "🗣️ Say: 'Scroll down', 'Center', 'Head mode', 'Eye mode', 'Show links', 'Search [topic]'",
-        toastMs: 5000,
+        toast: "🗣️ Say: 'Scroll down', 'Search [topic]', 'Go to YouTube', 'Next tab', 'Show links', 'Click 3', 'Dictate', 'Read aloud'",
+        toastMs: 6000,
       };
     }
 
@@ -146,7 +161,53 @@
     if (web) return { action: "search", query: web[1].trim(), forceWeb: true };
 
     const search = text.match(/^(?:search for|search this for|search here for|search here|search this|search|find|look up)\s+(.+)$/);
-    if (search) return { action: "search", query: search[1].trim(), forceWeb: false };
+    if (search) {
+      const q = search[1].trim();
+      // Named site: "search youtube for cats" / "search cats on youtube"
+      const siteFirst = q.match(/^(\w[\w ]*?) for (.+)$/);
+      if (siteFirst && SEARCH_SITES.includes(compactName(siteFirst[1]))) {
+        return { action: "search", query: siteFirst[2].trim(), site: compactName(siteFirst[1]) };
+      }
+      const siteLast = q.match(/^(.+) on (\w[\w ]*?)$/);
+      if (siteLast && SEARCH_SITES.includes(compactName(siteLast[2]))) {
+        return { action: "search", query: siteLast[1].trim(), site: compactName(siteLast[2]) };
+      }
+      return { action: "search", query: q, forceWeb: false };
+    }
+
+    // 2b. Tabs — before navigation, so "go to tab 3" / "open new tab" aren't websites.
+    if (/^(?:next tab|switch to (?:the )?next tab|go to (?:the )?next tab|tab right)$/.test(text)) {
+      return { action: "tab", op: "next", toast: "➡️ Next tab" };
+    }
+    if (/^(?:previous tab|prev tab|switch to (?:the )?previous tab|go to (?:the )?previous tab|tab left)$/.test(text)) {
+      return { action: "tab", op: "prev", toast: "⬅️ Previous tab" };
+    }
+    if (/^(?:close (?:this |the )?tab)$/.test(text)) return { action: "tab", op: "close", toast: "✖️ Closing tab" };
+    const newTabSite = text.match(/^open (.+) in (?:a )?new tab$/);
+    if (newTabSite) {
+      const site = resolveSite(newTabSite[1]);
+      const url = site ? site.url : `https://www.google.com/search?q=${encodeURIComponent(newTabSite[1])}`;
+      return { action: "tab", op: "new", url, toast: `🆕 Opening ${site ? site.name : newTabSite[1]} in a new tab` };
+    }
+    if (/^(?:new tab|open (?:a )?new tab)$/.test(text)) return { action: "tab", op: "new", toast: "🆕 New tab" };
+    if (/^(?:first tab|go to (?:the )?first tab)$/.test(text)) return { action: "tab", op: "goto", index: 1, toast: "Tab 1" };
+    if (/^(?:last tab|go to (?:the )?last tab)$/.test(text)) return { action: "tab", op: "goto", index: -1, toast: "Last tab" };
+    // "tab 3", "go to tab three", "3rd tab", "switch to the third tab"
+    const tabN = text.match(/^(?:(?:go to|switch to|open) )?(?:the )?(?:tab (?:number )?(.+)|(.+) tab)$/);
+    if (tabN) {
+      const word = (tabN[1] || tabN[2]).trim();
+      const n = parseNumber(word) ?? parseOrdinal(word);
+      if (n !== null && n > 0) return { action: "tab", op: "goto", index: n, toast: `Tab ${n}` };
+      // "go to the youtube tab" → switch by page title / address
+      if (tabN[2] && /^(?:go to|switch to)\b/.test(text) && !/^(?:a|an|that|this|other)$/.test(word)) {
+        return { action: "tab", op: "find", query: word, toast: `🔎 Switching to ${word} tab` };
+      }
+    }
+
+    // 2c. Start dictation on the focused (or first) text field.
+    if (/^(?:dictate|dictation|start dictation|start dictating|start typing|type|write)$/.test(text)) {
+      return { action: "dictation-start" };
+    }
 
     // 3. Tracking: recenter + mode switch.
     if (/^(?:center|re center|reset center|center (?:pointer|gaze|head|cursor))$/.test(text) || has(text, /\brecenter\b/)) {
@@ -235,6 +296,6 @@
   NS.VOICE_KNOWN_SITES = KNOWN_SITES;
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parseCommand, normalize, stripFiller, parseNumber, resolveSite, KNOWN_SITES };
+    module.exports = { parseCommand, normalize, stripFiller, parseNumber, resolveSite, KNOWN_SITES, SEARCH_SITES };
   }
 })();

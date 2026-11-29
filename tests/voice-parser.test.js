@@ -164,6 +164,45 @@ check([
   ["for", { action: "unrecognized" }],                    // ...but never on its own
 ]);
 
+// --- Search on a named site -----------------------------------------------------
+check([
+  ["search youtube for lofi music", { action: "search", query: "lofi music", site: "youtube" }],
+  ["search cats on wikipedia", { action: "search", query: "cats", site: "wikipedia" }],
+  ["search for dogs on you tube", { action: "search", query: "dogs", site: "youtube" }],
+  ["search how to cook rice on a budget", { action: "search", query: "how to cook rice on a budget" }], // "a budget" is not a site
+  ["search for something to look for", { action: "search", query: "something to look for" }],
+]);
+
+// --- Tabs -------------------------------------------------------------------------
+check([
+  ["next tab", { action: "tab", op: "next" }],
+  ["switch to next tab", { action: "tab", op: "next" }],
+  ["previous tab", { action: "tab", op: "prev" }],
+  ["close tab", { action: "tab", op: "close" }],
+  ["close this tab", { action: "tab", op: "close" }],
+  ["new tab", { action: "tab", op: "new" }],
+  ["open a new tab", { action: "tab", op: "new" }],
+  ["open youtube in a new tab", { action: "tab", op: "new", url: "https://www.youtube.com" }],
+  ["go to tab 3", { action: "tab", op: "goto", index: 3 }],
+  ["switch to tab two", { action: "tab", op: "goto", index: 2 }],
+  ["tab 5", { action: "tab", op: "goto", index: 5 }],
+  ["first tab", { action: "tab", op: "goto", index: 1 }],
+  ["last tab", { action: "tab", op: "goto", index: -1 }],
+  ["search new tab shortcuts", { action: "search", query: "new tab shortcuts" }], // search still wins
+  ["go to 3rd tab", { action: "tab", op: "goto", index: 3 }],   // was a Google search for "3rd tab"
+  ["go to the third tab", { action: "tab", op: "goto", index: 3 }],
+  ["second tab", { action: "tab", op: "goto", index: 2 }],
+  ["switch to tab number 4", { action: "tab", op: "goto", index: 4 }],
+  ["go to the youtube tab", { action: "tab", op: "find", query: "youtube" }],
+  ["switch to github tab", { action: "tab", op: "find", query: "github" }],
+]);
+
+// --- Start dictation --------------------------------------------------------------
+check([
+  ["dictate", { action: "dictation-start" }],
+  ["start typing", { action: "dictation-start" }],
+]);
+
 // --- Dictation mode -------------------------------------------------------------
 const D = { dictationMode: true };
 check([

@@ -14,7 +14,9 @@
     const ua = navigator.userAgent;
     // Order matters: Edge's UA also contains "Chrome", so test Edg/ first.
     if (/\bEdg(A|iOS|)?\//.test(ua)) return "edge";
-    if (typeof browser !== "undefined" && browser.runtime) return "firefox";
+    // Detect Firefox by its UA, not by the `browser` global: newer Chromium (incl.
+    // Edge) also exposes `browser` to extensions, which mislabelled Edge as Firefox.
+    if (/\bFirefox\//.test(ua)) return "firefox";
     if (/\bChrome\//.test(ua)) return "chrome";
     return "unknown";
   }
