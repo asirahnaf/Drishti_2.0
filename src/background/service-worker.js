@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS = {
   gazeEnabled: false, // mouse-driven until Step 3 wires WebGazer
   voiceEnabled: false,
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
+  debug: false, // verbose console logging in content scripts (see drishtiDebug below)
 };
 
 const SETTINGS_KEY = "drishti:settings";
@@ -126,5 +127,13 @@ ext.runtime.onInstalled.addListener(async (details) => {
   await ext.storage.local.set({ [SETTINGS_KEY]: settings });
   console.log("[Drishti] service worker installed:", details.reason, settings);
 });
+
+// Console helper: run drishtiDebug(true) / drishtiDebug(false) in this service
+// worker's DevTools console to toggle verbose logging in every open tab.
+self.drishtiDebug = async (on = true) => {
+  const next = await setSettings({ debug: !!on });
+  console.log(`[Drishti] debug logging ${next.debug ? "ON" : "OFF"}`);
+  return next.debug;
+};
 
 console.log("[Drishti] service worker booted");

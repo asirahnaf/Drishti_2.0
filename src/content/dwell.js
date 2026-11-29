@@ -15,6 +15,7 @@
 (() => {
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
+  const log = (...a) => NS.log?.(...a);
 
   const STATE = { IDLE: "IDLE", HOVER: "HOVER", COOLDOWN: "COOLDOWN" };
 
@@ -139,7 +140,8 @@
 
       if (zone) {
         if (zone.id !== this.zoneId) {
-          // Switched to a new zone
+          // Switched to a new zone (logged on transition only, never per frame)
+          log(`[Drishti/dwell] enter '${zone.id}' at (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) via ${this.source}`);
           this.zoneId = zone.id;
           this.state = STATE.HOVER;
           this.progress = 0;
@@ -148,12 +150,9 @@
         // Accumulate progress
         this.progress = Math.min(1, this.progress + dt / this.dwellMs);
 
-        if (p) {
-          console.warn(`[Drishti/dwell] Point (${p.x.toFixed(1)}, ${p.y.toFixed(1)}) is IN zone: ${zone.id}, progress: ${this.progress.toFixed(2)}`);
-        }
-
         if (this.progress >= 1) {
           // FIRE
+          log(`[Drishti/dwell] FIRE '${zone.id}'`);
           this.onFire(zone);
           this.state = STATE.COOLDOWN;
           this.cooldownUntil = now + this.cooldownMs;
@@ -168,20 +167,13 @@
         if (this.progress > 0) {
           this.progress = Math.max(0, this.progress - dt / 500);
           this._emit(this.progress);
-          
-          if (p && Math.random() < 0.02) {
-            console.warn(`[Drishti/dwell] Point (${p.x.toFixed(1)}, ${p.y.toFixed(1)}) is OUT of zones. Draining progress: ${this.progress.toFixed(2)}`);
-          }
         } else {
           if (this.state !== STATE.IDLE) {
+            log(`[Drishti/dwell] leave '${this.zoneId}' → IDLE`);
             this.state = STATE.IDLE;
             this.zoneId = null;
           }
           this._emit(0);
-          
-          if (p && Math.random() < 0.02) {
-            console.warn(`[Drishti/dwell] Point (${p.x.toFixed(1)}, ${p.y.toFixed(1)}) is OUT of zones. Idle.`);
-          }
         }
       }
 

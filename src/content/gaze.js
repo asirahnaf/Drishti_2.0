@@ -149,10 +149,10 @@
         case "audioStopped":
           break;
         case "status":
-          console.info(`[Drishti] ${d.msg}`);
+          NS.log?.(`[Drishti] ${d.msg}`);
           break;
         case "toast":
-          console.log(`[Drishti Toast] ${d.msg}`);
+          NS.log?.(`[Drishti Toast] ${d.msg}`);
           this.toast(d.msg, d.ms);
           break;
         case "ready":

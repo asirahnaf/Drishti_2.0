@@ -183,7 +183,7 @@
           readAloud(sidebar);
           break;
         default:
-          console.log(`[Drishti] FIRE '${zone.id}'`);
+          window.Drishti?.log?.(`[Drishti] FIRE '${zone.id}'`);
       }
     };
   }
@@ -439,7 +439,7 @@
         }
         break;
       default:
-        console.log(`[Drishti] Voice action: ${cmd.action}`, cmd);
+        window.Drishti?.log?.(`[Drishti] Voice action: ${cmd.action}`, cmd);
     }
   }
 
@@ -581,7 +581,7 @@
           lastGestureTime = now;
           lastGestureType = gestureName;
 
-          console.log(`[Drishti] Gesture recognized: ${gestureName} (${(score * 100).toFixed(0)}%)`);
+          window.Drishti?.log?.(`[Drishti] Gesture recognized: ${gestureName} (${(score * 100).toFixed(0)}%)`);
 
           if (gestureName === "Thumb_Up") {
             likeCurrentItem(sidebar);

@@ -32,4 +32,26 @@
     ext,
     isChromium: () => ["chrome", "edge"].includes(NS.platform.name),
   };
+
+  // Debug logging switch. Off by default so the page console stays quiet.
+  // Turn on without editing code: open the service worker console
+  // (chrome://extensions → Drishti → "service worker") and run drishtiDebug(true).
+  // Every open tab picks up the change live via storage.onChanged.
+  const SETTINGS_KEY = "drishti:settings";
+  NS.DEBUG = false;
+  NS.log = (...args) => {
+    if (NS.DEBUG) console.log(...args);
+  };
+  try {
+    ext?.storage?.local.get(SETTINGS_KEY).then((stored) => {
+      NS.DEBUG = !!stored?.[SETTINGS_KEY]?.debug;
+    }).catch(() => {});
+    ext?.storage?.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[SETTINGS_KEY]) {
+        NS.DEBUG = !!changes[SETTINGS_KEY].newValue?.debug;
+      }
+    });
+  } catch (_) {
+    /* storage unavailable — stay quiet */
+  }
 })();

@@ -88,7 +88,7 @@
           if (!result || !result[0]) return;
 
           const transcript = result[0].transcript.trim();
-          console.log(`[Drishti Voice] Heard (final: ${result.isFinal}): "${transcript}"`);
+          NS.log?.(`[Drishti Voice] Heard (final: ${result.isFinal}): "${transcript}"`);
           this._handleTranscript(transcript);
         };
 
@@ -110,7 +110,7 @@
           // Network error in Chromium is simply a routine cloud streaming timeout (occurs every ~20-30s).
           // Do NOT treat as fatal: let onend silently refresh the stream so the button stays ON.
           if (event.error === "network") {
-            console.log("[Drishti Voice] Routine cloud socket refresh (20-30s timeout). Reconnecting...");
+            NS.log?.("[Drishti Voice] Routine cloud socket refresh (20-30s timeout). Reconnecting...");
             return;
           }
 
@@ -244,7 +244,7 @@
 
     setDictationMode(enabled) {
       this.dictationMode = !!enabled;
-      console.log(`[Drishti Voice] Dictation mode set to: ${this.dictationMode}`);
+      NS.log?.(`[Drishti Voice] Dictation mode set to: ${this.dictationMode}`);
     }
 
     _handleTranscript(rawText) {
@@ -256,7 +256,7 @@
       if (this.audioActive) {
         const elapsed = Date.now() - this.lastSpeechTime;
         if (elapsed > 1400) {
-          console.warn(`[Drishti Voice] Blocked non-speech noise trigger: "${rawText}" (VAD silent for ${elapsed}ms)`);
+          NS.log?.(`[Drishti Voice] Blocked non-speech noise trigger: "${rawText}" (VAD silent for ${elapsed}ms)`);
           return;
         }
       }
@@ -269,7 +269,7 @@
         .trim();
 
       if (!text) return;
-      console.log(`[Drishti Voice] Clean text: "${text}"`);
+      NS.log?.(`[Drishti Voice] Clean text: "${text}"`);
 
       // 0. Dictation Mode Handler (Takes priority when an input/comment box is active)
       if (this.dictationMode) {
