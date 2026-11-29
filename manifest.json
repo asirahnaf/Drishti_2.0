@@ -19,6 +19,7 @@
         "src/content/aac.js",
         "src/content/sidebar.js",
         "src/content/gaze.js",
+        "src/content/voice-parser.js",
         "src/content/voice.js",
         "src/content/hints.js",
         "src/content/dictation.js",
