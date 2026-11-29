@@ -17,7 +17,49 @@ const MSG = {
   SET_SETTINGS: "drishti:set-settings",
   CAPTURE_SCREENSHOT: "drishti:capture-screenshot",
   NAVIGATE: "drishti:navigate",
+  WHOAMI: "drishti:whoami", // gaze frame asks which tab it is in, to open its private port
+  TAB: "drishti:tab", // voice tab control: next / prev / goto / new / close
 };
+
+// New tabs open a real web page, not the browser's new-tab page: extensions cannot
+// run on edge://newtab, so voice control would be lost there.
+const NEW_TAB_URL = "https://www.google.com";
+
+/** Voice tab control. index is 1-based; -1 = last tab. */
+async function tabCommand({ op, index, url, query }, senderTab) {
+  const windowId = senderTab?.windowId;
+  if (op === "new") {
+    const t = await ext.tabs.create({ windowId, url: url || NEW_TAB_URL, active: true, index: (senderTab?.index ?? -1) + 1 });
+    return { ok: true, tabId: t.id };
+  }
+  if (op === "close") {
+    if (senderTab?.id == null) return { ok: false, error: "no tab" };
+    await ext.tabs.remove(senderTab.id);
+    return { ok: true };
+  }
+  const tabs = (await ext.tabs.query({ windowId })).sort((a, b) => a.index - b.index);
+  if (!tabs.length) return { ok: false, error: "no tabs" };
+  const cur = tabs.findIndex((t) => t.id === senderTab?.id);
+  let target;
+  if (op === "next") target = tabs[(cur + 1) % tabs.length];
+  else if (op === "prev") target = tabs[(cur - 1 + tabs.length) % tabs.length];
+  else if (op === "find") {
+    // "go to the youtube tab": first OTHER tab whose title or address mentions it.
+    const needle = String(query || "").toLowerCase().replace(/\s+/g, "");
+    if (!needle) return { ok: false, error: "which tab?" };
+    target = tabs.find((t) => t.id !== senderTab?.id &&
+      `${t.title || ""} ${t.url || ""}`.toLowerCase().replace(/\s+/g, "").includes(needle));
+    if (!target) return { ok: false, error: `no tab matching "${needle}"` };
+  } else if (op === "goto") {
+    if (index === -1) target = tabs[tabs.length - 1];
+    else if (index >= 1 && index <= tabs.length) target = tabs[index - 1];
+    else return { ok: false, error: `only ${tabs.length} tabs open` };
+  } else return { ok: false, error: `unknown tab op: ${op}` };
+  await ext.tabs.update(target.id, { active: true });
+  // Pages such as edge:// settings or the new-tab page can't run Drishti.
+  const reachable = /^https?:|^file:/.test(target.url || target.pendingUrl || "");
+  return { ok: true, tabId: target.id, reachable };
+}
 
 // Defaults locked from the plan (§10 open questions): dwell 750ms, cooldown 400ms.
 const DEFAULT_SETTINGS = {
@@ -51,6 +93,16 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     case MSG.PING:
       sendResponse({ ok: true, type: "drishti:pong", tabId, at: Date.now() });
+      return false;
+
+    case MSG.TAB:
+      tabCommand(message, sender.tab)
+        .then(sendResponse)
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+
+    case MSG.WHOAMI:
+      sendResponse({ ok: true, tabId: tabId ?? null, frameId: sender.frameId });
       return false;
 
     case MSG.GET_SETTINGS:

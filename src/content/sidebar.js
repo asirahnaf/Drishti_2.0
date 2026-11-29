@@ -176,7 +176,9 @@
   class Sidebar {
     /** @param {HTMLElement} host  the #drishti-host node from content.js */
     constructor(host) {
-      this.root = host.attachShadow ? host.attachShadow({ mode: "open" }) : null;
+      // Closed shadow root: page scripts get host.shadowRoot === null, so they cannot
+      // read the gaze cursor position (i.e. where the user is looking).
+      this.root = host.attachShadow ? host.attachShadow({ mode: "closed" }) : null;
       if (!this.root) throw new Error("[Drishti] host cannot host a shadow root");
       this.buttons = new Map(); // id -> { el, ringFill }
       this.isAacOpen = false;

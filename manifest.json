@@ -44,12 +44,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "src/gaze/*",
-        "src/vendor/*",
-        "src/vendor/mediapipe/*",
-        "src/vendor/mediapipe/face_mesh/*",
-        "src/vendor/mediapipe/gesture_recognizer/*",
-        "src/vendor/mediapipe/gesture_recognizer/wasm/*"
+        "src/gaze/frame.html"
       ],
       "matches": ["<all_urls>"]
     }

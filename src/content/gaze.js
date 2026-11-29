@@ -18,11 +18,39 @@
 (() => {
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
-  const MSG_NS = "drishti-gaze";
+  const MSG_NS = "drishti-gaze"; // runtime port name shared with src/gaze/frame.js
+  const FRAME_PATH = "src/gaze/frame.html";
 
   const ext =
     window.Drishti?.platform?.ext ||
     (typeof chrome !== "undefined" ? chrome : browser);
+
+  /** 128-bit hex token. getRandomValues works on http:// pages too (randomUUID does not). */
+  function randomToken() {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** Refuse a port: say "rejected" (so the frame stops retrying), then close it.
+   *  The short delay lets the message arrive before the disconnect. */
+  function rejectPort(port) {
+    try { port.postMessage({ evt: "rejected" }); } catch (_) {}
+    setTimeout(() => { try { port.disconnect(); } catch (_) {} }, 100);
+  }
+
+  /**
+   * Append a host element with a CLOSED shadow root and return that root. Page
+   * scripts get null from host.shadowRoot, so they cannot read or query what is
+   * inside (gaze frame, calibration dots + live calibration cursor).
+   */
+  function mountClosed(id) {
+    const host = document.createElement("div");
+    host.id = id;
+    host.style.setProperty("all", "initial", "important");
+    (document.body || document.documentElement).appendChild(host);
+    return host.attachShadow({ mode: "closed" });
+  }
 
   class GazeController {
     /**
@@ -47,25 +75,36 @@
       this.toast = toast || (() => {});
       this.running = false;
       this.iframe = null;
-      this._frameReady = null; // Promise resolved when frame posts {evt:'loaded'}
-      this._extOrigin = new URL(ext.runtime.getURL("")).origin;
+      this._frameReady = null; // Promise resolved when the frame's port says hello
+      this._frameUrl = ext.runtime.getURL(FRAME_PATH);
+      this._nonce = null; // per-session secret, only visible inside our closed shadow root
+      this._port = null; // authenticated runtime port to the gaze frame
       this._overlay = null;
       this._onCalibFixation = null;
       this._onCalibGaze = null;
-      this._onMessage = this._onMessage.bind(this);
+      this._onConnect = this._onConnect.bind(this);
       this._startWaiters = null; // {resolve} for the pending start() round-trip
     }
 
-    /** Inject the extension-origin gaze iframe (once) and wait for it to load. */
+    /**
+     * Inject the extension-origin gaze iframe (once) and wait for its port to connect.
+     *
+     * Privacy (review problem 3): the frame and this script talk ONLY over an
+     * extension runtime port, which page scripts cannot see — not window.postMessage,
+     * which every script on the page can read and send. The iframe lives in a CLOSED
+     * shadow root, so the page cannot read its src (and the nonce in its #hash), and
+     * cannot find it with querySelector or window.frames. A frame only gets commands
+     * after proving it knows the nonce.
+     */
     _ensureFrame() {
       if (this._frameReady) return this._frameReady;
 
-      window.addEventListener("message", this._onMessage);
+      ext.runtime.onConnect.addListener(this._onConnect);
+      this._nonce = randomToken();
 
       this._frameReady = new Promise((resolve, reject) => {
         const iframe = document.createElement("iframe");
-        iframe.id = "drishti-gaze-frame";
-        iframe.src = ext.runtime.getURL("src/gaze/frame.html");
+        iframe.src = `${this._frameUrl}#${this._nonce}`;
         iframe.allow = "camera; microphone";
         // Full viewport so WebGazer's coord clamping == the visible viewport.
         // Invisible + click-through: it must never intercept the user's input.
@@ -74,6 +113,9 @@
           "width:100vw", "height:100vh",
           "border:0", "margin:0", "padding:0",
           "background:transparent",
+          // Must match frame.html's color-scheme, or pages that support dark mode
+          // (Google) get an opaque white frame covering everything.
+          "color-scheme:light",
           "pointer-events:none",
           "z-index:2147483645", // just under the sidebar (…647) + calibration (…646)
         ].join(";");
@@ -82,26 +124,58 @@
           10000
         );
         this._resolveLoaded = resolve;
-        (document.body || document.documentElement).appendChild(iframe);
+        mountClosed("drishti-gaze-host").appendChild(iframe);
         this.iframe = iframe;
       });
       return this._frameReady;
     }
 
-    _post(cmd, extra = {}) {
-      if (!this.iframe?.contentWindow) return;
-      this.iframe.contentWindow.postMessage(
-        { ns: MSG_NS, cmd, ...extra },
-        this._extOrigin
-      );
+    /** A runtime port opened toward this tab. Accept only our own, authenticated frame. */
+    _onConnect(port) {
+      if (port.name !== MSG_NS) return;
+      const sender = port.sender || {};
+      const fromOurFrame =
+        sender.id === ext.runtime.id && String(sender.url || "").startsWith(this._frameUrl);
+      if (!fromOurFrame || this._port) {
+        // Not our frame, or we already have one: refuse, and tell it not to retry.
+        rejectPort(port);
+        return;
+      }
+
+      let authed = false;
+      port.onMessage.addListener((d) => {
+        if (!d || typeof d !== "object") return;
+        if (!authed) {
+          if (d.evt === "hello" && d.nonce === this._nonce && !this._port) {
+            authed = true;
+            this._port = port;
+            port.postMessage({ evt: "welcome" });
+            this._handleEvent({ evt: "loaded" });
+          } else {
+            rejectPort(port);
+          }
+          return;
+        }
+        this._handleEvent(d);
+      });
+      port.onDisconnect.addListener(() => {
+        void ext.runtime.lastError; // silence "port closed" noise
+        if (this._port === port) this._port = null;
+      });
     }
 
-    _onMessage(e) {
-      // Only trust our extension-origin frame with the right namespace.
-      if (e.origin !== this._extOrigin) return;
-      if (e.source !== this.iframe?.contentWindow) return;
-      const d = e.data;
-      if (!d || d.ns !== MSG_NS || !d.evt) return;
+    _post(cmd, extra = {}) {
+      if (!this._port) return;
+      try {
+        this._port.postMessage({ cmd, ...extra });
+      } catch (err) {
+        console.warn("[Drishti] gaze frame port unavailable:", err?.message || err);
+        this._port = null;
+      }
+    }
+
+    _handleEvent(d) {
+      if (!d.evt) return;
 
       switch (d.evt) {
         case "loaded":
@@ -631,8 +705,11 @@
         this._onKeyDown = onKeyDown;
         window.addEventListener("keydown", onKeyDown);
 
-        (document.body || document.documentElement).appendChild(overlay);
-        this._overlay = overlay;
+        // Closed shadow root: the live calibration cursor shows where the user is
+        // looking, so page scripts must not be able to read it.
+        const calibRoot = mountClosed("drishti-calibration-host");
+        calibRoot.appendChild(overlay);
+        this._overlay = calibRoot.host; // removing the host removes the whole overlay
 
         // Kick off fixation progression starting from dot 0
         this._calibTimer = setTimeout(() => {

@@ -21,16 +21,77 @@
   "use strict";
 
   const ext = typeof chrome !== "undefined" ? chrome : browser;
-  const EXT_ORIGIN = new URL(ext.runtime.getURL("")).origin;
-  const NS = "drishti-gaze";
+  const NS = "drishti-gaze"; // runtime port name shared with src/content/gaze.js
 
   let wg = null;
   let running = false;
 
+  // --- Private channel to the content script (review problem 3) -------------------
+  // Everything this frame sends (gaze x/y, head pose, audio levels, gestures) is
+  // personal data. It travels over an extension runtime port, which page scripts
+  // cannot observe — never window.postMessage, which the host page can read.
+  // The content script gave us a per-session nonce in our URL #hash; we prove we
+  // are its frame by sending it back. Window messages are ignored entirely.
+  const nonce = location.hash.slice(1);
+  let port = null;
+  let rejected = false;
+  let reconnects = 0;
+
   function post(msg) {
-    // Parent is the host web page; its origin varies, so target "*" and let the
-    // content script validate by event.origin === our extension origin + ns tag.
-    window.parent.postMessage({ ns: NS, ...msg }, "*");
+    if (!port) return; // not connected yet (or page gone): drop
+    try {
+      port.postMessage(msg);
+    } catch (_) {
+      port = null;
+    }
+  }
+
+  async function getTabId() {
+    // The service worker sees which tab this frame lives in (sender.tab).
+    try {
+      const res = await ext.runtime.sendMessage({ type: "drishti:whoami" });
+      if (res?.tabId != null) return res.tabId;
+    } catch (_) {}
+    try {
+      const tab = await ext.tabs.getCurrent();
+      if (tab?.id != null) return tab.id;
+    } catch (_) {}
+    return null;
+  }
+
+  async function connect() {
+    if (port || rejected) return;
+    if (!nonce) {
+      console.error("[Drishti/frame] missing session nonce — not loaded by Drishti; staying idle");
+      return;
+    }
+    const tabId = await getTabId();
+    if (tabId == null) {
+      console.error("[Drishti/frame] could not determine host tab");
+      return scheduleReconnect();
+    }
+    let p;
+    try {
+      p = ext.tabs.connect(tabId, { frameId: 0, name: NS }); // top frame = our content script
+    } catch (err) {
+      console.warn("[Drishti/frame] connect failed:", err?.message || err);
+      return scheduleReconnect();
+    }
+    port = p;
+    p.onMessage.addListener(onPortMessage);
+    p.onDisconnect.addListener(() => {
+      void ext.runtime.lastError;
+      if (port === p) port = null;
+      scheduleReconnect();
+    });
+    p.postMessage({ evt: "hello", nonce });
+  }
+
+  function scheduleReconnect() {
+    // e.g. page restored from back/forward cache closes ports. Bounded retries.
+    if (rejected || reconnects >= 8) return;
+    reconnects++;
+    setTimeout(connect, 400 * reconnects);
   }
 
   function webgazer() {
@@ -739,13 +800,21 @@
     post({ evt: "stopped" });
   }
 
-  // Commands from the content script (parent). Validate source + ns; the parent is
-  // the web page so we can't pin its origin, but only our content script knows to
-  // target this frame with the ns tag.
-  window.addEventListener("message", (e) => {
-    if (e.source !== window.parent) return;
-    const d = e.data;
-    if (!d || d.ns !== NS || !d.cmd) return;
+  // Commands from the content script — ONLY via the authenticated runtime port.
+  // There is deliberately no window "message" listener: the host page can post to
+  // this frame, and it must not be able to start the camera or microphone.
+  function onPortMessage(d) {
+    if (!d || typeof d !== "object") return;
+    if (d.evt === "rejected") {
+      rejected = true; // not our session (or a duplicate frame): stay idle, don't retry
+      console.warn("[Drishti/frame] connection rejected by content script");
+      return;
+    }
+    if (d.evt === "welcome") {
+      reconnects = 0;
+      return;
+    }
+    if (!d.cmd) return;
     switch (d.cmd) {
       case "start":         start(d.opts || {}); break;
       case "calibStart":    onCalibStart(); break;
@@ -767,8 +836,9 @@
       case "preview":       preview(d.on); break;
       case "stop":          stop(); break;
     }
-  });
+  }
 
-  // Tell the parent we're loaded and ready to receive "start".
-  post({ evt: "loaded" });
+  // Open the private channel. The content script treats our authenticated "hello"
+  // as "loaded" and then sends "start".
+  connect();
 })();
