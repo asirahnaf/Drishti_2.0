@@ -186,6 +186,7 @@
         if (trackingMode === "head") {
           const head = computeHeadPoseCoords();
           if (head) {
+            noteQualitySample(head.x, head.y);
             post({ evt: "gaze", x: head.x, y: head.y, mode: "head" });
             return;
           }
@@ -208,6 +209,7 @@
         if (Number.isFinite(x) && Number.isFinite(y)) {
           const clampedX = Math.max(-100, Math.min(window.innerWidth + 100, x));
           const clampedY = Math.max(-100, Math.min(window.innerHeight + 100, y));
+          noteQualitySample(clampedX, clampedY);
           post({ evt: "gaze", x: clampedX, y: clampedY, mode: "gaze" });
         }
       });
@@ -228,6 +230,7 @@
       console.info("[Drishti/frame] webgazer ready:", typeof wg.isReady === "function" ? wg.isReady() : "n/a");
 
       running = true;
+      startQualityLoop();
       post({ evt: "ready" });
 
       // Pre-load gesture recognizer model in background so it's ready when calibration ends.
@@ -472,6 +475,7 @@
   async function onCalibStart() {
     console.info("[Drishti/frame] Calibration started: stopping gesture loop & clearing old regression data");
     isCalibrating = true;
+    resetQualityBaseline(); // the pose held during calibration becomes the new baseline
     prevHead = null;
     prevIris = null;
     stopGestureLoop();
@@ -487,6 +491,7 @@
   function onCalibEnd() {
     console.info("[Drishti/frame] Calibration ended: starting gesture loop");
     isCalibrating = false;
+    commitBaseline(5);
     prevHead = null;
     prevIris = null;
     if (gestureRecognizer && running) {
@@ -512,6 +517,158 @@
       wg.showVideoPreview(!!on);
       document.documentElement.classList.toggle("show", !!on);
     } catch (_) {}
+  }
+
+  // --- Tracking-quality measurements for the HUD (sent ~5×/s as evt "quality") ------
+  // Raw numbers only; src/content/quality.js turns them into good/fair/poor + hints.
+  // Baseline = the user's pose during calibration (or the first ~2 s in head mode),
+  // so "turned / closer / further" is always relative to how they were calibrated.
+  const Q = {
+    timer: null,
+    s2s: [],          // squared sample-to-sample distances (fixation only)
+    lastPt: null,
+    baseline: null,   // { yaw, pitch, roll, scale }
+    acc: null,        // running sums while collecting a baseline
+    canvas: null,
+    ctx: null,
+    luma: null,
+    lumaAt: 0,
+  };
+  const Q_SACCADE_PX = 120; // larger jumps are eye movements, not jitter
+  const Q_WINDOW = 30;      // ~1 s of samples at 30 fps
+
+  /** Feed every pointer sample (gaze or head) for the precision estimate. */
+  function noteQualitySample(x, y) {
+    if (Q.lastPt) {
+      const d = Math.hypot(x - Q.lastPt.x, y - Q.lastPt.y);
+      if (d < Q_SACCADE_PX) {
+        Q.s2s.push(d * d);
+        if (Q.s2s.length > Q_WINDOW) Q.s2s.shift();
+      }
+    }
+    Q.lastPt = { x, y };
+  }
+
+  /** Head pose + face size from FaceMesh landmarks (video pixel space). */
+  function measureFace() {
+    const positions = wg?.getTracker?.()?.getPositions?.();
+    if (!positions || positions.length < 468) return null;
+    const p1 = positions[1], p168 = positions[168], p33 = positions[33];
+    const p263 = positions[263], p152 = positions[152];
+    if (!p1 || !p168 || !p33 || !p263 || !p152) return null;
+    const faceW = Math.hypot(p263[0] - p33[0], p263[1] - p33[1]) || 1;
+    const faceH = Math.hypot(p152[0] - p168[0], p152[1] - p168[1]) || 1;
+    const video = document.getElementById("webgazerVideoFeed");
+    const vw = video?.videoWidth || 640;
+    const vh = video?.videoHeight || 480;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < 468; i += 6) { // sparse pass is enough for a bounding box
+      const p = positions[i];
+      if (!p) continue;
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+    }
+    return {
+      yaw: (p1[0] - (p33[0] + p263[0]) / 2) / faceW,
+      pitch: (p1[1] - p168[1]) / faceH,
+      roll: (Math.atan2(p263[1] - p33[1], p263[0] - p33[0]) * 180) / Math.PI,
+      scale: faceW / vw,
+      bbox: { x: minX / vw, y: minY / vh, w: (maxX - minX) / vw, h: (maxY - minY) / vh },
+    };
+  }
+
+  /** Mean brightness (0–255) of the face region, sampled at most twice a second. */
+  function measureLuma(face) {
+    const now = performance.now();
+    if (now - Q.lumaAt < 500) return Q.luma;
+    Q.lumaAt = now;
+    const video = document.getElementById("webgazerVideoFeed");
+    if (!video || video.readyState < 2 || !video.videoWidth) return Q.luma;
+    if (!Q.canvas) {
+      Q.canvas = document.createElement("canvas");
+      Q.canvas.width = 64;
+      Q.canvas.height = 36;
+      Q.ctx = Q.canvas.getContext("2d", { willReadFrequently: true });
+    }
+    try {
+      Q.ctx.drawImage(video, 0, 0, 64, 36);
+      const b = face?.bbox;
+      const x = b ? Math.max(0, Math.floor(b.x * 64)) : 0;
+      const y = b ? Math.max(0, Math.floor(b.y * 36)) : 0;
+      const w = b ? Math.max(1, Math.min(64 - x, Math.ceil(b.w * 64))) : 64;
+      const h = b ? Math.max(1, Math.min(36 - y, Math.ceil(b.h * 36))) : 36;
+      const d = Q.ctx.getImageData(x, y, w, h).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      Q.luma = Math.round(sum / (d.length / 4));
+    } catch (_) {
+      /* frame not ready */
+    }
+    return Q.luma;
+  }
+
+  function addToBaseline(face) {
+    if (!Q.acc) Q.acc = { n: 0, yaw: 0, pitch: 0, roll: 0, scale: 0 };
+    Q.acc.n++;
+    Q.acc.yaw += face.yaw;
+    Q.acc.pitch += face.pitch;
+    Q.acc.roll += face.roll;
+    Q.acc.scale += face.scale;
+  }
+
+  function commitBaseline(minSamples = 5) {
+    const a = Q.acc;
+    if (a && a.n >= minSamples) {
+      Q.baseline = { yaw: a.yaw / a.n, pitch: a.pitch / a.n, roll: a.roll / a.n, scale: a.scale / a.n };
+    }
+    Q.acc = null;
+  }
+
+  function resetQualityBaseline() {
+    Q.baseline = null;
+    Q.acc = null;
+  }
+
+  function qualityTick() {
+    if (!running) return;
+    const face = measureFace();
+    if (face) {
+      if (isCalibrating) {
+        addToBaseline(face); // committed at calibration end
+      } else if (!Q.baseline) {
+        // Head mode (no calibration) or a reset: settle on the first ~2 s.
+        addToBaseline(face);
+        if (Q.acc.n >= 10) commitBaseline(10);
+      }
+    }
+    const s2s = Q.s2s;
+    post({
+      evt: "quality",
+      faceFound: !!face,
+      yaw: face?.yaw ?? null,
+      pitch: face?.pitch ?? null,
+      roll: face?.roll ?? null,
+      scale: face?.scale ?? null,
+      luma: measureLuma(face),
+      precisionPx: s2s.length >= 10 ? Math.sqrt(s2s.reduce((a, v) => a + v, 0) / s2s.length) : null,
+      baseline: Q.baseline,
+      calibrating: isCalibrating,
+      mode: trackingMode,
+    });
+  }
+
+  function startQualityLoop() {
+    if (Q.timer) return;
+    Q.timer = setInterval(qualityTick, 200);
+  }
+
+  function stopQualityLoop() {
+    clearInterval(Q.timer);
+    Q.timer = null;
+    Q.s2s = [];
+    Q.lastPt = null;
   }
 
   // --- Head Pose Kinematics (Pitch & Yaw via 3D FaceMesh Landmarks) ---
@@ -789,6 +946,7 @@
 
   function stop() {
     stopGestureLoop();
+    stopQualityLoop();
     if (!wg) return;
     try {
       wg.clearGazeListener();
@@ -826,12 +984,16 @@
       case "stopAudio":     stopAudioProcessor(); break;
       case "setTrackingMode":
         trackingMode = d.mode === "head" ? "head" : "gaze";
+        resetQualityBaseline();
         neutralYaw = null;
         neutralPitch = null;
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
         break;
       case "recenter":
         recenterHeadPose();
+        // Head mode: the new neutral pose is also the HUD's new reference. (Gaze mode
+        // keeps the calibration pose: a recenter offset doesn't restore accuracy.)
+        if (trackingMode === "head") resetQualityBaseline();
         break;
       case "preview":       preview(d.on); break;
       case "stop":          stop(); break;

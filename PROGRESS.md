@@ -18,9 +18,10 @@ history and is refreshed in step 9.)
 |---|------|--------|
 | 1 | Gate verbose logging behind a debug flag (`drishtiDebug(true)` in the SW console) | ✅ `1b5567e` |
 | 2 | Voice parser extracted to `voice-parser.js` + 109 tests (`npm test`); misrouted commands fixed | ✅ `4ff1885` |
-| 3 | Private gaze-frame channel: extension port instead of `window.postMessage`; frame hidden from the page | 🔄 In progress |
-| 4 | **Tracking-quality HUD, part 1** — live head angle vs calibration pose (camera-style level line), distance as a zoom badge (`1.0×` = calibration distance), lighting, precision (gaze dispersion), overall quality light | ⬜ |
-| 5 | Calibration fix — time-based sampling gated by fixation, no magnetic pull during calibration, + validation dots reporting error in px and degrees | ⬜ |
+| 3 | Private gaze-frame channel: extension port instead of `window.postMessage`; frame hidden from the page (+ white-overlay fix on dark-mode pages) | ✅ `ea66f4d` |
+| 3b | Voice follow-ups found in testing: dictation hijack, URL search, tab control, visible-tab-only listening | ✅ `fee6c8f` |
+| 4 | **Tracking-quality HUD, part 1** — live head angle vs calibration pose (camera-style level line), distance as a zoom badge (`1.0×` = calibration distance), lighting, precision (RMS sample-to-sample), overall quality light. `quality.js` (tested) + `hud.js`; Alt+H / "show tracking" pins it | 🔄 Built, awaiting Edge test |
+| 5 | Calibration fix — time-based sampling gated by fixation, no magnetic pull during calibration, + validation dots reporting error in px and degrees. Note: `evaluateCalibrationFixation()` in frame.js exists but is never called — wire it here | ⬜ |
 | 6 | **Tracking-quality HUD, part 2** — uncertainty bubble around the gaze cursor, accuracy-drift estimate from button fires, quick 3-dot recalibration | ⬜ |
 | 7 | Measurement phase — user study (validation error, throughput, task time, voice accuracy, SUS, NASA-TLX) | ⬜ |
 | 8 | Update thesis + viva cheat sheet numbers to match the final code | ⬜ |

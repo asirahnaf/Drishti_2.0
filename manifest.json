@@ -23,6 +23,8 @@
         "src/content/voice.js",
         "src/content/hints.js",
         "src/content/dictation.js",
+        "src/content/quality.js",
+        "src/content/hud.js",
         "src/content/content.js"
       ],
       "run_at": "document_idle"

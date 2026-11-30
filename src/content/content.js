@@ -508,6 +508,17 @@
       case "dictation-exit":
         window.Drishti?.dictationInstance?.close();
         break;
+      case "hud": {
+        const hud = window.Drishti?.hudInstance;
+        if (!hud) break;
+        if (!window.__drishti?.gaze?.running) {
+          sidebar.toast("Turn on Gaze first — the tracking panel shows camera quality", 3500);
+          break;
+        }
+        hud.setPinned(cmd.op === "show");
+        sidebar.toast(cmd.op === "show" ? "📷 Tracking panel pinned (Alt+H to hide)" : "Tracking panel unpinned", 2500);
+        break;
+      }
       case "recenter":
         gaze?.recenter();
         break;
@@ -587,6 +598,11 @@
     let lastGestureType = "";
     let gaze = null;
     let voice = null;
+
+    // Tracking-quality HUD (review-fix item 4). Visible only while tracking runs.
+    const { TrackingHud, assessQuality } = window.Drishti || {};
+    const hud = TrackingHud ? new TrackingHud() : null;
+    window.Drishti.hudInstance = hud;
 
     const { GazeController } = window.Drishti || {};
     if (GazeController) {
@@ -671,6 +687,9 @@
             takeScreenshot(sidebar);
           }
         },
+        onQuality: (raw) => {
+          if (hud && assessQuality) hud.update(assessQuality(raw), raw);
+        },
         onAudioState: (st) => {
           if (voice) voice.updateAudioState(st);
           sidebar.setAudioState?.(st);
@@ -691,6 +710,7 @@
       sidebar.onGazeToggle(async () => {
         const on = await gaze.toggle();
         sidebar.setGazeState(on);
+        hud?.setVisible(on);
         if (!on) {
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
@@ -767,6 +787,14 @@
         if (e.altKey && (e.key === "v" || e.key === "V")) {
           e.preventDefault();
           toggleVoice();
+        }
+      });
+
+      // Quick keyboard shortcut Alt+H to pin / unpin the tracking-quality panel
+      window.addEventListener("keydown", (e) => {
+        if (e.altKey && (e.key === "h" || e.key === "H")) {
+          e.preventDefault();
+          handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
         }
       });
 

@@ -62,8 +62,9 @@
      * @param {string} [opts.trackingMode] "gaze" or "head"
      * @param {(msg:string, ms?:number)=>void} opts.toast  user-facing status
      */
-    constructor({ onGaze, onGesture, onCalibComplete, onAudioState, trackingMode = "gaze", toast }) {
+    constructor({ onGaze, onGesture, onCalibComplete, onAudioState, onQuality, trackingMode = "gaze", toast }) {
       this.onGaze = onGaze || (() => {});
+      this.onQuality = onQuality || (() => {});
       this.onGesture = onGesture || (() => {});
       this.onCalibComplete = onCalibComplete || (() => {});
       this.onAudioState = onAudioState || (() => {});
@@ -208,6 +209,10 @@
           if (this.running && this.onGesture) {
             this.onGesture(d.gesture, d.score);
           }
+          break;
+        case "quality":
+          // Tracking-quality measurements for the HUD (only while tracking runs)
+          if (this.running) this.onQuality(d);
           break;
         case "audioState":
           if (this.onAudioState) {

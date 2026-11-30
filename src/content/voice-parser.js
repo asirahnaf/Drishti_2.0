@@ -220,6 +220,15 @@
       return { action: "set-tracking-mode", mode: "gaze", toast: "👁️ Switched to Eye Gaze Mode" };
     }
 
+    // 3b. Tracking-quality panel (HUD).
+    const HUD_WORD = "(?:tracking(?: status| quality| panel)?|camera status|status|hud)";
+    if (new RegExp(`^(?:(?:show|pin|open)(?: the| me the)? ${HUD_WORD}|${HUD_WORD})$`).test(text) && text !== "status") {
+      return { action: "hud", op: "show" };
+    }
+    if (new RegExp(`^(?:hide|unpin|close)(?: the)? ${HUD_WORD}$`).test(text)) {
+      return { action: "hud", op: "hide" };
+    }
+
     // 4. Scrolling.
     if (has(text, /\b(?:scroll|page|go) down\b/) || text === "down") return { action: "scroll-down", toast: "▼ Scrolling Down" };
     if (has(text, /\b(?:scroll|page|go) up\b/) || text === "up") return { action: "scroll-up", toast: "▲ Scrolling Up" };

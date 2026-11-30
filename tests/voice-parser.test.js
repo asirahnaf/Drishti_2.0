@@ -197,6 +197,19 @@ check([
   ["switch to github tab", { action: "tab", op: "find", query: "github" }],
 ]);
 
+// --- Tracking-quality panel (HUD) -------------------------------------------------
+check([
+  ["show tracking", { action: "hud", op: "show" }],
+  ["tracking status", { action: "hud", op: "show" }],
+  ["show the tracking panel", { action: "hud", op: "show" }],
+  ["pin hud", { action: "hud", op: "show" }],
+  ["hide tracking", { action: "hud", op: "hide" }],
+  ["close the tracking panel", { action: "hud", op: "hide" }],
+  ["eye tracking", { action: "set-tracking-mode", mode: "gaze" }], // unchanged
+  ["head tracking", { action: "set-tracking-mode", mode: "head" }],
+  ["status", { action: "unrecognized" }],                         // too vague on its own
+]);
+
 // --- Start dictation --------------------------------------------------------------
 check([
   ["dictate", { action: "dictation-start" }],
