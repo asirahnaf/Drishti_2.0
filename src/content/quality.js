@@ -16,6 +16,9 @@
 //   luma        mean brightness of the face region, 0–255 (null if not measured yet)
 //   precisionPx RMS sample-to-sample distance of the raw pointer, CSS px (null if too few samples)
 //   baseline    { yaw, pitch, roll, scale } captured during calibration, or null
+//   hz          tracker sampling rate (updates per second), null until measured
+//   eyeClosedMs [a, b] how long each eye has been continuously closed (0 = open)
+//   distanceCm  ≈ distance from iris size (assumes 11.7 mm iris, 62° webcam FOV), or null
 //
 // Thresholds are first estimates, to be tuned in the measurement phase (PROGRESS.md #7).
 
@@ -35,6 +38,9 @@
     lumaDark: { fair: 80, poor: 50 },
     lumaBright: { fair: 225, poor: 245 },
     precision: { fair: 70, poor: 140 },   // px RMS-S2S of the raw (unsmoothed) pointer
+    hz: { fair: 15, poor: 8 },            // tracker updates per second (webcams give ~30)
+    oneEyeMs: 1000,                       // one eye hidden this long → glare / hair / squint
+    bothEyesMs: 1500,                     // both closed this long → not a blink
   };
 
   // The camera image is NOT mirrored: when the user turns to THEIR right, the nose
@@ -98,6 +104,16 @@
       else if (m.luma >= T.lumaBright.fair) add("bright", m.luma >= T.lumaBright.poor ? "poor" : "fair", "Too bright — avoid light behind or on the camera");
     }
 
+    if (Number.isFinite(m.hz)) {
+      if (m.hz < T.hz.fair) add("slow", m.hz < T.hz.poor ? "poor" : "fair", `Tracker slow (${m.hz} Hz) — close other tabs or apps`);
+    }
+
+    if (Array.isArray(m.eyeClosedMs)) {
+      const [a, b] = m.eyeClosedMs;
+      if (a >= T.bothEyesMs && b >= T.bothEyesMs) add("eyes-closed", "poor", "Eyes closed — tracking paused");
+      else if (a >= T.oneEyeMs || b >= T.oneEyeMs) add("one-eye", "fair", "One eye isn't visible — check glasses glare or hair");
+    }
+
     if (Number.isFinite(m.precisionPx)) {
       add("jitter", grade(m.precisionPx, T.precision), "Pointer is shaky — keep your head still");
     }
@@ -117,13 +133,40 @@
       distance: deltas ? closeness(Math.log(deltas.zoom), Math.log(T.zoomNear.poor)) : null,
     };
 
-    return { level, issues, deltas, meters, top: issues.length ? issues[0].text : "Tracking good" };
+    const eyes = Array.isArray(m.eyeClosedMs) ? m.eyeClosedMs.map((ms) => ms < T.oneEyeMs) : null;
+    return {
+      level, issues, deltas, meters, top: issues.length ? issues[0].text : "Tracking good",
+      info: { hz: Number.isFinite(m.hz) ? m.hz : null, distanceCm: Number.isFinite(m.distanceCm) ? m.distanceCm : null, eyes },
+    };
+  }
+
+  // ---- CSV log (measurement phase). One row per quality event; local only, saved on request.
+  const CSV_COLUMNS = [
+    "time", "mode", "level", "issues", "face", "yaw", "pitch", "roll", "zoom", "distance_cm",
+    "luma", "precision_px", "hz", "eye_a_closed_ms", "eye_b_closed_ms", "calibrating",
+  ];
+  const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
+
+  function csvRow(raw, q, at = new Date()) {
+    const d = q?.deltas;
+    const cells = [
+      at.toISOString(), raw.mode || "", q?.level || "", (q?.issues || []).map((i) => i.code).join("|"),
+      raw.faceFound ? 1 : 0, num(d?.yaw), num(d?.pitch), num(d?.roll, 1), num(d?.zoom), num(raw.distanceCm, 0),
+      num(raw.luma, 0), num(raw.precisionPx, 1), num(raw.hz, 0),
+      num(raw.eyeClosedMs?.[0], 0), num(raw.eyeClosedMs?.[1], 0), raw.calibrating ? 1 : 0,
+    ];
+    return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
+  }
+
+  function csvHeader() {
+    return CSV_COLUMNS.join(",");
   }
 
   NS.assessQuality = assessQuality;
+  NS.qualityCsv = { row: csvRow, header: csvHeader };
   NS.QUALITY_THRESHOLDS = T;
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { assessQuality, THRESHOLDS: T };
+    module.exports = { assessQuality, THRESHOLDS: T, csvRow, csvHeader, CSV_COLUMNS };
   }
 })();

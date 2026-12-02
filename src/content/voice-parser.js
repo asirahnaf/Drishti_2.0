@@ -220,6 +220,11 @@
       return { action: "set-tracking-mode", mode: "gaze", toast: "👁️ Switched to Eye Gaze Mode" };
     }
 
+    // 3a. Save the tracking-quality log (CSV) for the measurement phase.
+    if (/^(?:save|export|download)(?: the)? (?:tracking )?(?:log|data)$/.test(text)) {
+      return { action: "hud-log" };
+    }
+
     // 3b. Tracking-quality panel (HUD).
     const HUD_WORD = "(?:tracking(?: status| quality| panel)?|camera status|status|hud)";
     if (new RegExp(`^(?:(?:show|pin|open)(?: the| me the)? ${HUD_WORD}|${HUD_WORD})$`).test(text) && text !== "status") {

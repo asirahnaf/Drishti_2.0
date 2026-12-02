@@ -208,6 +208,9 @@ check([
   ["eye tracking", { action: "set-tracking-mode", mode: "gaze" }], // unchanged
   ["head tracking", { action: "set-tracking-mode", mode: "head" }],
   ["status", { action: "unrecognized" }],                         // too vague on its own
+  ["save tracking log", { action: "hud-log" }],
+  ["export the tracking data", { action: "hud-log" }],
+  ["download log", { action: "hud-log" }],
 ]);
 
 // --- Start dictation --------------------------------------------------------------

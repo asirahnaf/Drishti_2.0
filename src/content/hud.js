@@ -67,6 +67,8 @@
     .level .horizon { stroke-width: 2.5; stroke-linecap: round; transition: transform 160ms linear; }
     .level .you { transition: transform 160ms linear; }
     .meters { flex: 1; display: grid; gap: 7px; }
+    .info { font-size: 11px; color: #9aa0a6; margin-top: -3px; white-space: nowrap; }
+    .info b { font-weight: 600; } .info .warn { color: #f5b041; } .info .bad { color: #ff6b6b; }
     .zoom { font: 600 20px/1 system-ui, sans-serif; letter-spacing: .5px; }
     .zoom small { font-size: 11px; font-weight: 500; color: #9aa0a6; margin-left: 4px; }
     .bar { font-size: 11px; color: #9aa0a6; }
@@ -108,6 +110,7 @@
               </svg>
               <div class="meters">
                 <div class="zoom good">1.0×<small>distance</small></div>
+                <div class="info" title="≈ distance from iris size · tracker updates per second · each eye seen open (●) or hidden (○)">—</div>
                 <div class="bar light"><span>Light</span><div class="track"><div class="fill"></div></div></div>
                 <div class="bar steady"><span>Steadiness</span><div class="track"><div class="fill"></div></div></div>
               </div>
@@ -118,7 +121,7 @@
       this.el = {
         hud: $(".hud"), dot: $(".dot"), shape: $(".head .shape"), label: $(".head .label"),
         pin: $(".pin"), tip: $(".tip"), target: $(".target"), you: $(".you"), horizon: $(".horizon"),
-        zoom: $(".zoom"), light: $(".bar.light"), steady: $(".bar.steady"),
+        zoom: $(".zoom"), info: $(".info"), light: $(".bar.light"), steady: $(".bar.steady"),
       };
       this.el.pin.addEventListener("click", () => this.setPinned(!this.pinned));
       this.pinned = false;
@@ -220,6 +223,21 @@
         setCls(this.el.zoom, noFace ? "poor" : "fair");
         this.el.zoom.innerHTML = noFace ? `—<small>no face</small>` : `—<small>setting reference…</small>`;
       }
+
+      // Info line: ≈ cm (iris-based estimate) · sampling rate · per-eye visibility.
+      const info = q.info || {};
+      const parts = [];
+      if (info.distanceCm != null) parts.push(`≈${info.distanceCm} cm`);
+      if (info.hz != null) {
+        const slow = q.issues.find((i) => i.code === "slow");
+        parts.push(`<span class="${slow ? (slow.severity === "poor" ? "bad" : "warn") : ""}">${info.hz} Hz</span>`);
+      }
+      if (info.eyes) {
+        const eyeIssue = q.issues.find((i) => i.code === "one-eye" || i.code === "eyes-closed");
+        const pips = info.eyes.map((open) => (open ? "●" : "○")).join("");
+        parts.push(`eyes <b class="${eyeIssue ? (eyeIssue.severity === "poor" ? "bad" : "warn") : ""}">${pips}</b>`);
+      }
+      this.el.info.innerHTML = parts.length ? parts.join(" · ") : "—";
 
       this._bar(this.el.light, q.meters.light, q.issues.find((i) => i.code === "dark" || i.code === "bright"));
       this._bar(this.el.steady, q.meters.steady, q.issues.find((i) => i.code === "jitter"));

@@ -19,6 +19,7 @@ const MSG = {
   NAVIGATE: "drishti:navigate",
   WHOAMI: "drishti:whoami", // gaze frame asks which tab it is in, to open its private port
   TAB: "drishti:tab", // voice tab control: next / prev / goto / new / close
+  SAVE_FILE: "drishti:save-file", // save a text file (tracking-log CSV) to Downloads
 };
 
 // New tabs open a real web page, not the browser's new-tab page: extensions cannot
@@ -100,6 +101,22 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then(sendResponse)
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;
+
+    case MSG.SAVE_FILE: {
+      // Only plain-text exports with a safe, Drishti-prefixed file name.
+      const name = String(message.filename || "");
+      if (!/^drishti-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
+        sendResponse({ ok: false, error: "invalid export" });
+        return false;
+      }
+      const mime = message.mime === "text/csv" ? "text/csv" : "text/plain";
+      const url = `data:${mime};charset=utf-8,${encodeURIComponent(message.text)}`;
+      ext.downloads.download({ url, filename: name, saveAs: false }, (downloadId) => {
+        const err = ext.runtime.lastError;
+        sendResponse(err ? { ok: false, error: err.message } : { ok: true, downloadId });
+      });
+      return true;
+    }
 
     case MSG.WHOAMI:
       sendResponse({ ok: true, tabId: tabId ?? null, frameId: sender.frameId });

@@ -23,6 +23,7 @@
     CAPTURE_SCREENSHOT: "drishti:capture-screenshot",
     NAVIGATE: "drishti:navigate",
     TAB: "drishti:tab", // must match service-worker.js MSG.TAB
+    SAVE_FILE: "drishti:save-file", // CSV export (tracking log)
   };
 
   const HOST_ID = "drishti-host";
@@ -508,6 +509,23 @@
       case "dictation-exit":
         window.Drishti?.dictationInstance?.close();
         break;
+      case "hud-log": {
+        const rows = window.Drishti?.qualityLog || [];
+        const csv = window.Drishti?.qualityCsv;
+        if (!rows.length || !csv) {
+          sidebar.toast("No tracking data yet — turn on Gaze first", 3000);
+          break;
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        send(MSG.SAVE_FILE, {
+          filename: `drishti-tracking-${stamp}.csv`,
+          text: [csv.header(), ...rows].join("\r\n"),
+          mime: "text/csv",
+        })
+          .then((res) => sidebar.toast(res?.ok ? `💾 Saved ${rows.length} rows to Downloads` : `Save failed: ${res?.error || "unknown"}`, 3500))
+          .catch((err) => sidebar.toast(`Save failed: ${err?.message || err}`, 3500));
+        break;
+      }
       case "hud": {
         const hud = window.Drishti?.hudInstance;
         if (!hud) break;
@@ -603,6 +621,11 @@
     const { TrackingHud, assessQuality } = window.Drishti || {};
     const hud = TrackingHud ? new TrackingHud() : null;
     window.Drishti.hudInstance = hud;
+    // Tracking log for the measurement phase: last ~30 min at 5 Hz, in memory only,
+    // downloaded as CSV only when the user says "save tracking log".
+    const LOG_MAX_ROWS = 9000;
+    const qualityLog = [];
+    window.Drishti.qualityLog = qualityLog;
 
     const { GazeController } = window.Drishti || {};
     if (GazeController) {
@@ -688,7 +711,14 @@
           }
         },
         onQuality: (raw) => {
-          if (hud && assessQuality) hud.update(assessQuality(raw), raw);
+          if (!assessQuality) return;
+          const q = assessQuality(raw);
+          hud?.update(q, raw);
+          const csv = window.Drishti?.qualityCsv;
+          if (csv) {
+            qualityLog.push(csv.row(raw, q));
+            if (qualityLog.length > LOG_MAX_ROWS) qualityLog.shift();
+          }
         },
         onAudioState: (st) => {
           if (voice) voice.updateAudioState(st);

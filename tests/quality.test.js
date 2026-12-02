@@ -78,6 +78,34 @@ test("worst issue comes first", () => {
   assert.equal(r.level, "poor");
 });
 
+test("slow tracker → fair below 15 Hz, poor below 8 Hz", () => {
+  assert.equal(assessQuality({ ...good, hz: 29 }).level, "good");
+  assert.equal(assessQuality({ ...good, hz: 12 }).issues[0].code, "slow");
+  assert.equal(assessQuality({ ...good, hz: 6 }).level, "poor");
+});
+
+test("blinks are ignored; one eye hidden >1 s → fair; both closed >1.5 s → poor", () => {
+  assert.equal(assessQuality({ ...good, eyeClosedMs: [300, 280] }).level, "good"); // a blink
+  const one = assessQuality({ ...good, eyeClosedMs: [0, 1200] });
+  assert.deepEqual(codes(one), ["one-eye"]);
+  assert.deepEqual(one.info.eyes, [true, false]);
+  assert.equal(assessQuality({ ...good, eyeClosedMs: [1600, 1700] }).level, "poor");
+});
+
+test("info passes through hz and ≈cm", () => {
+  const r = assessQuality({ ...good, hz: 28, distanceCm: 57, eyeClosedMs: [0, 0] });
+  assert.deepEqual(r.info, { hz: 28, distanceCm: 57, eyes: [true, true] });
+});
+
+test("CSV row matches the header and quotes safely", () => {
+  const { csvRow, csvHeader, CSV_COLUMNS } = require("../src/content/quality.js");
+  const raw = { ...good, hz: 28, distanceCm: 57, eyeClosedMs: [0, 1200], mode: "gaze", calibrating: false };
+  const row = csvRow(raw, assessQuality(raw), new Date("2026-12-01T10:00:00Z"));
+  assert.equal(csvHeader().split(",").length, CSV_COLUMNS.length);
+  assert.equal(row.split(",").length, CSV_COLUMNS.length);
+  assert.ok(row.startsWith("2026-12-01T10:00:00.000Z,gaze,fair,one-eye,1,"));
+});
+
 test("missing optional readings don't produce issues", () => {
   const r = assessQuality({ ...good, luma: null, precisionPx: null });
   assert.equal(r.level, "good");

@@ -181,6 +181,7 @@
 
       wg.setGazeListener((data) => {
         if (!running) return;
+        Q.frames++; // tracker sampling rate for the HUD
 
         // Head Motion Mode: 3D head pitch & yaw derived from rigid facial landmarks
         if (trackingMode === "head") {
@@ -533,7 +534,14 @@
     ctx: null,
     luma: null,
     lumaAt: 0,
+    frames: 0,        // tracker callbacks since the last tick (→ sampling rate)
+    lastTickAt: 0,
+    closedSince: [0, 0], // per eye: when it was first seen closed (0 = open)
   };
+  // Webcam assumptions for the ≈cm estimate (documented, not measured):
+  const IRIS_MM = 11.7;     // human horizontal iris diameter is ~11.7 mm (±0.5) across adults
+  const CAM_HFOV_DEG = 62;  // typical laptop webcam horizontal field of view
+  const EYE_CLOSED_EAR = 0.15;
   const Q_SACCADE_PX = 120; // larger jumps are eye movements, not jitter
   const Q_WINDOW = 30;      // ~1 s of samples at 30 fps
 
@@ -570,7 +578,30 @@
       if (p[1] < minY) minY = p[1];
       if (p[1] > maxY) maxY = p[1];
     }
+    // Per-eye openness (eye aspect ratio: lid gap ÷ eye width). Eye A = landmarks
+    // 33/133/159/145, eye B = 263/362/386/374. Not labelled left/right on purpose.
+    const ear = (top, bottom, outer, inner) => {
+      const a = positions[top], b = positions[bottom], o = positions[outer], n = positions[inner];
+      if (!a || !b || !o || !n) return null;
+      return Math.hypot(a[0] - b[0], a[1] - b[1]) / (Math.hypot(o[0] - n[0], o[1] - n[1]) || 1);
+    };
+    const earA = ear(159, 145, 33, 133);
+    const earB = ear(386, 374, 263, 362);
+
+    // ≈ distance from iris size (needs the refined 478-point mesh with iris landmarks).
+    let distanceCm = null;
+    if (positions.length >= 478) {
+      const d = (i, j) => Math.hypot(positions[i][0] - positions[j][0], positions[i][1] - positions[j][1]);
+      const irisPx = (d(469, 471) + d(474, 476)) / 2;
+      const focalPx = vw / 2 / Math.tan(((CAM_HFOV_DEG / 2) * Math.PI) / 180);
+      const cm = irisPx > 1 ? (focalPx * IRIS_MM) / irisPx / 10 : null;
+      distanceCm = cm && cm >= 20 && cm <= 150 ? Math.round(cm) : null;
+    }
+
     return {
+      earA,
+      earB,
+      distanceCm,
       yaw: (p1[0] - (p33[0] + p263[0]) / 2) / faceW,
       pitch: (p1[1] - p168[1]) / faceH,
       roll: (Math.atan2(p263[1] - p33[1], p263[0] - p33[0]) * 180) / Math.PI,
@@ -633,7 +664,17 @@
 
   function qualityTick() {
     if (!running) return;
+    const now = performance.now();
+    const hz = Q.lastTickAt ? Math.round((Q.frames * 1000) / (now - Q.lastTickAt)) : null;
+    Q.frames = 0;
+    Q.lastTickAt = now;
     const face = measureFace();
+    // How long each eye has been continuously closed (blinks are ~100-400 ms).
+    const closedMs = [face?.earA, face?.earB].map((e, i) => {
+      if (e == null || e >= EYE_CLOSED_EAR) { Q.closedSince[i] = 0; return 0; }
+      if (!Q.closedSince[i]) Q.closedSince[i] = now;
+      return Math.round(now - Q.closedSince[i]);
+    });
     if (face) {
       if (isCalibrating) {
         addToBaseline(face); // committed at calibration end
@@ -653,6 +694,9 @@
       scale: face?.scale ?? null,
       luma: measureLuma(face),
       precisionPx: s2s.length >= 10 ? Math.sqrt(s2s.reduce((a, v) => a + v, 0) / s2s.length) : null,
+      hz,
+      eyeClosedMs: face ? closedMs : null,
+      distanceCm: face?.distanceCm ?? null,
       baseline: Q.baseline,
       calibrating: isCalibrating,
       mode: trackingMode,
@@ -667,6 +711,9 @@
   function stopQualityLoop() {
     clearInterval(Q.timer);
     Q.timer = null;
+    Q.frames = 0;
+    Q.lastTickAt = 0;
+    Q.closedSince = [0, 0];
     Q.s2s = [];
     Q.lastPt = null;
   }
