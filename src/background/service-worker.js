@@ -22,6 +22,8 @@ const MSG = {
   SAVE_FILE: "drishti:save-file", // save a text file (tracking-log CSV) to Downloads
 };
 
+const MAX_DATA_URL = 2_000_000; // Chrome's URL length limit is 2 MB
+
 // New tabs open a real web page, not the browser's new-tab page: extensions cannot
 // run on edge://newtab, so voice control would be lost there.
 const NEW_TAB_URL = "https://www.google.com";
@@ -110,7 +112,16 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return false;
       }
       const mime = message.mime === "text/csv" ? "text/csv" : "text/plain";
-      const url = `data:${mime};charset=utf-8,${encodeURIComponent(message.text)}`;
+      // base64 (≈1.33× the text) instead of percent-encoding (≈3× for CSV commas).
+      // Chrome rejects URLs over 2 MB; the content script then saves it itself.
+      const bytes = new TextEncoder().encode(message.text);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      const url = `data:${mime};base64,${btoa(bin)}`;
+      if (url.length > MAX_DATA_URL) {
+        sendResponse({ ok: false, error: "too-large" });
+        return false;
+      }
       ext.downloads.download({ url, filename: name, saveAs: false }, (downloadId) => {
         const err = ext.runtime.lastError;
         sendResponse(err ? { ok: false, error: err.message } : { ok: true, downloadId });

@@ -106,6 +106,20 @@ test("CSV row matches the header and quotes safely", () => {
   assert.ok(row.startsWith("2026-12-01T10:00:00.000Z,gaze,fair,one-eye,1,"));
 });
 
+test("CSV row has the raw values needed to recompute HUD readings, plus their reference", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  const raw = { ...good, mode: "gaze", seq: 4321, frameMs: 98765.4, irisPx: 21.4, videoW: 1280, baselineSource: "restored", baselineAt: 1764583200000 };
+  const cells = csvRow(raw, assessQuality(raw), new Date("2026-12-01T10:00:00Z")).split(",");
+  const get = (k) => cells[CSV_COLUMNS.indexOf(k)];
+  assert.equal(get("seq"), "4321");
+  assert.equal(get("raw_yaw"), String(good.yaw));
+  assert.equal(get("baseline_scale"), String(base.scale));
+  assert.equal(get("baseline_source"), "restored");
+  assert.equal(get("baseline_at"), "1764583200000");
+  assert.equal(get("iris_px"), "21.4");
+  assert.equal(get("video_w"), "1280");
+});
+
 test("missing optional readings don't produce issues", () => {
   const r = assessQuality({ ...good, luma: null, precisionPx: null });
   assert.equal(r.level, "good");

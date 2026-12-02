@@ -18,6 +18,7 @@
         "src/content/dwell.js",
         "src/content/aac.js",
         "src/content/sidebar.js",
+        "src/content/calibration.js",
         "src/content/gaze.js",
         "src/content/voice-parser.js",
         "src/content/voice.js",

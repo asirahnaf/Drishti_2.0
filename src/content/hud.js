@@ -69,6 +69,7 @@
     .meters { flex: 1; display: grid; gap: 7px; }
     .info { font-size: 11px; color: #9aa0a6; margin-top: -3px; white-space: nowrap; }
     .info b { font-weight: 600; } .info .warn { color: #f5b041; } .info .bad { color: #ff6b6b; }
+    .ref { font-size: 10.5px; color: #80868b; margin-top: 6px; }
     .zoom { font: 600 20px/1 system-ui, sans-serif; letter-spacing: .5px; }
     .zoom small { font-size: 11px; font-weight: 500; color: #9aa0a6; margin-left: 4px; }
     .bar { font-size: 11px; color: #9aa0a6; }
@@ -91,14 +92,14 @@
       root.innerHTML = `
         <style>${CSS}</style>
         <div class="hud" role="status" aria-live="polite">
-          <div class="dot good" title="Tracking quality">●</div>
+          <div class="dot fair" title="Tracking quality: waiting for the camera">…</div>
           <div class="card">
             <div class="head">
-              <span class="shape good">●</span>
-              <span class="label">Tracking: Good</span>
+              <span class="shape fair">…</span>
+              <span class="label">Tracking: starting…</span>
               <button class="pin" type="button" aria-pressed="false" title="Keep this panel open (Alt+H)">Pin</button>
             </div>
-            <div class="tip">Tracking good</div>
+            <div class="tip">Waiting for the first camera frames…</div>
             <div class="row">
               <svg class="level" width="96" height="96" viewBox="-48 -48 96 96" aria-hidden="true">
                 <circle class="ring" r="44"></circle>
@@ -109,19 +110,20 @@
                   <circle r="5" fill="currentColor"></circle></g>
               </svg>
               <div class="meters">
-                <div class="zoom good">1.0×<small>distance</small></div>
+                <div class="zoom fair">—<small>distance</small></div>
                 <div class="info" title="≈ distance from iris size · tracker updates per second · each eye seen open (●) or hidden (○)">—</div>
                 <div class="bar light"><span>Light</span><div class="track"><div class="fill"></div></div></div>
                 <div class="bar steady"><span>Steadiness</span><div class="track"><div class="fill"></div></div></div>
               </div>
             </div>
+            <div class="ref" title="What 'turned', 'closer' and 'further' are measured against">reference: not set yet</div>
           </div>
         </div>`;
       const $ = (s) => root.querySelector(s);
       this.el = {
         hud: $(".hud"), dot: $(".dot"), shape: $(".head .shape"), label: $(".head .label"),
         pin: $(".pin"), tip: $(".tip"), target: $(".target"), you: $(".you"), horizon: $(".horizon"),
-        zoom: $(".zoom"), info: $(".info"), light: $(".bar.light"), steady: $(".bar.steady"),
+        zoom: $(".zoom"), info: $(".info"), light: $(".bar.light"), steady: $(".bar.steady"), ref: $(".ref"),
       };
       this.el.pin.addEventListener("click", () => this.setPinned(!this.pinned));
       this.pinned = false;
@@ -170,7 +172,7 @@
       }
       this.level = q.level;
       this._applyExpanded(now);
-      this._render(q);
+      this._render(q, raw);
     }
 
     _applyExpanded(now) {
@@ -183,7 +185,7 @@
       this.el.hud.classList.toggle("expanded", next);
     }
 
-    _render(q) {
+    _render(q, raw = {}) {
       const ui = LEVEL_UI[q.level] || LEVEL_UI.good;
       const setCls = (node, cls) => node.setAttribute("class", node.getAttribute("class").replace(/\b(good|fair|poor)\b/g, "").trim() + " " + cls);
 
@@ -238,6 +240,17 @@
         parts.push(`eyes <b class="${eyeIssue ? (eyeIssue.severity === "poor" ? "bad" : "warn") : ""}">${pips}</b>`);
       }
       this.el.info.innerHTML = parts.length ? parts.join(" · ") : "—";
+
+      // Where the reference pose came from: a fresh calibration, one reused from an
+      // earlier page, or (head mode) the first seconds of tracking.
+      const at = Number.isFinite(raw.baselineAt)
+        ? new Date(raw.baselineAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+      const refText = {
+        calibration: `reference: your pose at calibration (${at})`,
+        restored: `reference: reused calibration made ${at}`,
+        auto: `reference: your pose when tracking started (${at})`,
+      }[raw.baselineSource] || "reference: not set yet";
+      if (this.el.ref.textContent !== refText) this.el.ref.textContent = refText;
 
       this._bar(this.el.light, q.meters.light, q.issues.find((i) => i.code === "dark" || i.code === "bright"));
       this._bar(this.el.steady, q.meters.steady, q.issues.find((i) => i.code === "jitter"));

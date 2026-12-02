@@ -141,19 +141,30 @@
   }
 
   // ---- CSV log (measurement phase). One row per quality event; local only, saved on request.
+  // The first 16 columns are the HUD's derived readings. The rest are the raw values
+  // they were computed from (and the reference they were compared against), so a
+  // reader can recompute zoom, angles and ≈cm from the log itself. seq / frame_ms
+  // tie each row to the tracker's own frame counter and clock.
   const CSV_COLUMNS = [
     "time", "mode", "level", "issues", "face", "yaw", "pitch", "roll", "zoom", "distance_cm",
     "luma", "precision_px", "hz", "eye_a_closed_ms", "eye_b_closed_ms", "calibrating",
+    "seq", "frame_ms", "raw_yaw", "raw_pitch", "raw_roll", "raw_scale",
+    "baseline_yaw", "baseline_pitch", "baseline_roll", "baseline_scale", "baseline_source", "baseline_at",
+    "iris_px", "video_w",
   ];
   const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
 
   function csvRow(raw, q, at = new Date()) {
     const d = q?.deltas;
+    const b = raw.baseline || {};
     const cells = [
       at.toISOString(), raw.mode || "", q?.level || "", (q?.issues || []).map((i) => i.code).join("|"),
       raw.faceFound ? 1 : 0, num(d?.yaw), num(d?.pitch), num(d?.roll, 1), num(d?.zoom), num(raw.distanceCm, 0),
       num(raw.luma, 0), num(raw.precisionPx, 1), num(raw.hz, 0),
       num(raw.eyeClosedMs?.[0], 0), num(raw.eyeClosedMs?.[1], 0), raw.calibrating ? 1 : 0,
+      num(raw.seq, 0), num(raw.frameMs, 1), num(raw.yaw, 4), num(raw.pitch, 4), num(raw.roll, 2), num(raw.scale, 4),
+      num(b.yaw, 4), num(b.pitch, 4), num(b.roll, 2), num(b.scale, 4), raw.baselineSource || "", num(raw.baselineAt, 0),
+      num(raw.irisPx, 1), num(raw.videoW, 0),
     ];
     return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
   }

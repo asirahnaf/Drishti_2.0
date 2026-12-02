@@ -209,7 +209,16 @@
       return { action: "dictation-start" };
     }
 
-    // 3. Tracking: recenter + mode switch.
+    // 3. Tracking: calibration, accuracy check, recenter, mode switch.
+    if (/^(?:re ?calibrate|calibrate(?: again| (?:gaze|eyes?|tracking|tracker))?|(?:start|run|redo|restart)(?: the)? calibration|calibration)$/.test(text)) {
+      return { action: "calibrate" };
+    }
+    if (/^(?:check|test|measure)(?: my| the)?(?: tracking| gaze| eye)? accuracy$/.test(text)) {
+      return { action: "validate" };
+    }
+    if (/^(?:forget|clear|delete|reset|erase)(?: my| the)?(?: saved)? calibration$/.test(text)) {
+      return { action: "calib-forget" };
+    }
     if (/^(?:center|re center|reset center|center (?:pointer|gaze|head|cursor))$/.test(text) || has(text, /\brecenter\b/)) {
       return { action: "recenter", toast: "🎯 Re-centering pointer to current posture" };
     }

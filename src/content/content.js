@@ -35,6 +35,29 @@
     return ext.runtime.sendMessage({ type, ...extra });
   }
 
+  /**
+   * Save CSV lines to Downloads. The service worker does it (validated file name);
+   * files too big for a data: URL (> 2 MB) are saved from here as a Blob instead.
+   */
+  async function saveCsv(filename, lines) {
+    const text = lines.join("\r\n");
+    const res = await send(MSG.SAVE_FILE, { filename, text, mime: "text/csv" });
+    if (res?.ok || res?.error !== "too-large") return res;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, via: "page" };
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+  }
+
   // Mount a single host element. The sidebar UI attaches a shadow root here so the
   // host page's CSS can never touch our UI, and vice-versa (plan §8).
   function mountHost() {
@@ -517,15 +540,46 @@
           break;
         }
         const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        send(MSG.SAVE_FILE, {
-          filename: `drishti-tracking-${stamp}.csv`,
-          text: [csv.header(), ...rows].join("\r\n"),
-          mime: "text/csv",
-        })
-          .then((res) => sidebar.toast(res?.ok ? `💾 Saved ${rows.length} rows to Downloads` : `Save failed: ${res?.error || "unknown"}`, 3500))
+        const saves = [saveCsv(`drishti-tracking-${stamp}.csv`, [csv.header(), ...rows])];
+        // Accuracy runs (one row each, with provenance) + the raw samples behind them.
+        // Check them with: node tools/recompute-accuracy.js <samples.csv> <accuracy.csv>
+        const vRows = window.Drishti?.validationLog || [];
+        const sRows = (window.Drishti?.validationSamples || []).flatMap((r) => r.rows);
+        const cal = window.Drishti?.calibration;
+        if (vRows.length && cal) {
+          saves.push(saveCsv(`drishti-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
+          saves.push(saveCsv(`drishti-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
+        }
+        Promise.all(saves)
+          .then((res) => {
+            const bad = res.find((r) => !r?.ok);
+            const extra = vRows.length ? ` + ${vRows.length} accuracy runs (${sRows.length} raw samples)` : "";
+            const viaPage = res.some((r) => r?.via === "page");
+            sidebar.toast(bad ? `Save failed: ${bad?.error || "unknown"}`
+              : viaPage ? `💾 Download started: ${rows.length} tracking rows${extra} — check the browser's download prompt`
+              : `💾 Saved ${rows.length} tracking rows${extra} to Downloads`, 4500);
+          })
           .catch((err) => sidebar.toast(`Save failed: ${err?.message || err}`, 3500));
         break;
       }
+      case "calibrate": {
+        const g = window.__drishti?.gaze;
+        if (!g) break;
+        g.recalibrate().then((on) => window.__drishti?.syncGazeUi?.(on, { persist: true }));
+        break;
+      }
+      case "validate": {
+        const g = window.__drishti?.gaze;
+        if (!g?.running) {
+          sidebar.toast("Turn on Gaze or Head tracking first, then say “check accuracy”", 3500);
+          break;
+        }
+        g.validate();
+        break;
+      }
+      case "calib-forget":
+        window.__drishti?.gaze?.forgetCalibration();
+        break;
       case "hud": {
         const hud = window.Drishti?.hudInstance;
         if (!hud) break;
@@ -538,17 +592,18 @@
         break;
       }
       case "recenter":
-        gaze?.recenter();
+        // (gaze lives inside init(); this handler is outside it)
+        window.__drishti?.gaze?.recenter();
         break;
-      case "set-tracking-mode":
-        if (cmd.mode && gaze) {
-          gaze.setTrackingMode(cmd.mode);
+      case "set-tracking-mode": {
+        const g = window.__drishti?.gaze;
+        if (cmd.mode && g) {
+          g.setTrackingMode(cmd.mode);
           sidebar.setTrackingMode(cmd.mode);
-          try {
-            send(MSG.SET_SETTINGS, { patch: { trackingMode: cmd.mode } });
-          } catch (_) {}
+          send(MSG.SET_SETTINGS, { patch: { trackingMode: cmd.mode } }).catch(() => {});
         }
         break;
+      }
       default:
         window.Drishti?.log?.(`[Drishti] Voice action: ${cmd.action}`, cmd);
     }
@@ -626,6 +681,15 @@
     const LOG_MAX_ROWS = 9000;
     const qualityLog = [];
     window.Drishti.qualityLog = qualityLog;
+    // Accuracy results from validation dots (CSV rows), saved with the tracking log.
+    const validationLog = [];
+    window.Drishti.validationLog = validationLog;
+    // Every raw gaze sample behind those results (drishti-samples-*.csv), so each
+    // figure can be recomputed: node tools/recompute-accuracy.js samples.csv accuracy.csv
+    const SAMPLES_MAX_ROWS = 30000;
+    const validationSamples = []; // [{ runId, rows }] — trimmed by whole runs only
+    window.Drishti.validationSamples = validationSamples;
+    let resumeCheck = null; // posture check after a saved calibration is reused
 
     const { GazeController } = window.Drishti || {};
     if (GazeController) {
@@ -710,10 +774,57 @@
             takeScreenshot(sidebar);
           }
         },
+        onValidation: (rep, info) => {
+          const cal = window.Drishti?.calibration;
+          if (cal) {
+            // One accuracy row (with where it came from) + every raw sample behind it.
+            validationLog.push(cal.validationCsvRow(rep, {
+              mode: info.mode, redone: info.redone, kind: info.kind, runId: info.runId,
+              calibSource: info.calibSource, recenter: info.recenter,
+            }));
+            validationSamples.push({ runId: info.runId, rows: cal.sampleCsvRows(info.runId, info.raw || [], {
+              viewportW: info.viewport?.w, viewportH: info.viewport?.h,
+            }) });
+            // Over the cap: drop the OLDEST WHOLE run — its samples and its accuracy row
+            // together, so every remaining row stays recomputable.
+            let total = validationSamples.reduce((a, r) => a + r.rows.length, 0);
+            while (total > SAMPLES_MAX_ROWS && validationSamples.length > 1) {
+              const old = validationSamples.shift();
+              total -= old.rows.length;
+              const i = validationLog.findIndex((row) => row.split(",")[1] === old.runId);
+              if (i >= 0) validationLog.splice(i, 1);
+            }
+          }
+          console.log(`[Drishti] accuracy run ${info.runId} (${info.kind}, ${info.mode}, calibration ${info.calibSource?.kind}): ${rep.accuracyPx} px ≈${rep.accuracyDeg}°, jitter ${rep.precisionPx} px, ${rep.measured}/${rep.total} dots, grade ${rep.grade}`, rep);
+        },
+        onPointerStop: () => {
+          // The tracker stopped driving the pointer (no face, tracking off, overlay
+          // open): drop its last point so nothing dwells or fires on a stale spot.
+          // The mouse, if it is in use, keeps its own point.
+          if (dwell.source !== "mouse" || Date.now() - lastMouseMoveTime > 1500) dwell.clearPoint();
+          sidebar.updateGazeCursor(0, 0, false);
+          smoothedX = null;
+          smoothedY = null;
+        },
+        onRestored: () => {
+          // Quick check after reusing a saved calibration: is the user still sitting
+          // the way they were when it was made? Watch ~3 s of quality readings.
+          resumeCheck = { until: Date.now() + 3000, n: 0, moved: 0 };
+        },
         onQuality: (raw) => {
           if (!assessQuality) return;
           const q = assessQuality(raw);
           hud?.update(q, raw);
+          if (resumeCheck && raw.faceFound && raw.baseline) {
+            resumeCheck.n++;
+            if (window.Drishti?.calibration?.poseMoved(q)) resumeCheck.moved++;
+            if (Date.now() > resumeCheck.until) {
+              if (resumeCheck.n >= 5 && resumeCheck.moved / resumeCheck.n > 0.6) {
+                sidebar.toast(`You've moved since calibrating (${q.top}). Follow the tracking panel back, or say "calibrate"`, 6000);
+              }
+              resumeCheck = null;
+            }
+          }
           const csv = window.Drishti?.qualityCsv;
           if (csv) {
             qualityLog.push(csv.row(raw, q));
@@ -737,8 +848,15 @@
         sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
       });
 
-      sidebar.onGazeToggle(async () => {
-        const on = await gaze.toggle();
+      // gazeWanted = the user's saved choice (shared by all tabs). Like voice, only the
+      // VISIBLE tab runs the camera: a hidden tab releases it, and tracking resumes when
+      // the tab is shown again or a new page loads, reusing the saved calibration.
+      let gazeWanted = !!settings.gazeEnabled;
+      let gazeBusy = false;
+
+      // Keep the sidebar button, HUD and cursor in step with the tracker.
+      // persist: the user turned it on/off (not just a tab being hidden).
+      const syncGazeUi = (on, { persist = false } = {}) => {
         sidebar.setGazeState(on);
         hud?.setVisible(on);
         if (!on) {
@@ -746,14 +864,61 @@
           smoothedX = null;
           smoothedY = null;
         }
-        // Persist the preference so later sessions remember it.
+        // A tab hidden mid-calibration ends it; that is a pause, not "turn Gaze off".
+        if (persist && (on || document.visibilityState === "visible")) {
+          gazeWanted = on;
+          send(MSG.SET_SETTINGS, { patch: { gazeEnabled: on } }).catch(() => {});
+        }
+      };
+
+      const isVisible = () => document.visibilityState === "visible";
+      const resumeGaze = async () => {
+        if (!gazeWanted || gaze.running || gazeBusy || !isVisible()) return;
+        gazeBusy = true;
         try {
-          await send(MSG.SET_SETTINGS, { patch: { gazeEnabled: on } });
-        } catch (e) {
-          /* settings persistence is best-effort */
+          const on = await gaze.enable({ resume: true });
+          if (on && !isVisible()) await gaze.disable({ silent: true }); // hidden meanwhile
+          // Nothing to reuse (expired, window moved, none saved): switch the saved
+          // preference off so every page load doesn't retry and toast again.
+          syncGazeUi(gaze.running, { persist: !on && !!gaze.lastResumeFailure });
+        } finally {
+          gazeBusy = false;
+        }
+      };
+      if (gazeWanted) resumeGaze();
+
+      document.addEventListener("visibilitychange", () => {
+        if (isVisible()) {
+          resumeGaze();
+        } else if (gaze.running) {
+          gaze.disable({ silent: true }); // pause only: gazeWanted is unchanged
+          syncGazeUi(false);
         }
       });
-      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG };
+
+      ext.storage?.onChanged?.addListener((changes, area) => {
+        const next = area === "local" ? changes["drishti:settings"]?.newValue : null;
+        if (next && typeof next.gazeEnabled === "boolean") gazeWanted = next.gazeEnabled;
+        if (next && (next.trackingMode === "gaze" || next.trackingMode === "head") && next.trackingMode !== gaze.trackingMode) {
+          gaze.setTrackingMode(next.trackingMode);
+          sidebar.setTrackingMode(next.trackingMode);
+        }
+      });
+
+      sidebar.onGazeToggle(async () => {
+        if (gazeBusy) {
+          sidebar.toast("Camera is starting… one moment", 2000);
+          return;
+        }
+        gazeBusy = true;
+        try {
+          const on = await gaze.toggle();
+          syncGazeUi(on, { persist: true });
+        } finally {
+          gazeBusy = false;
+        }
+      });
+      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG, syncGazeUi };
     } else {
       console.warn("[Drishti] GazeController missing — mouse only (check manifest)");
       window.__drishti = { host, settings, sidebar, dwell, MSG };

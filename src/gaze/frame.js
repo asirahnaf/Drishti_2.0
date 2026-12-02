@@ -25,6 +25,10 @@
 
   let wg = null;
   let running = false;
+  // Calibration maths shared with the content script (src/content/calibration.js,
+  // loaded by frame.html before this file).
+  const CAL = window.Drishti?.calibration;
+  if (!CAL) console.error("[Drishti/frame] calibration.js not loaded — check frame.html");
 
   // --- Private channel to the content script (review problem 3) -------------------
   // Everything this frame sends (gaze x/y, head pose, audio levels, gestures) is
@@ -150,8 +154,11 @@
       wg.params.faceMeshSolutionPath = ext.runtime.getURL("src/vendor/mediapipe/face_mesh");
       // Do NOT persist regression data across sessions so each session starts with fresh calibration.
       wg.saveDataAcrossSessions(false);
-      // Fast 120-slot regression window (reduced from 300 to minimize per-frame matrix solver latency)
-      wg.params.dataWindowSize = 120;
+      // Regression keeps only the newest N calibration samples (WebGazer default 300).
+      // Small for per-frame solver speed, but big enough for 9 dots + one redo round
+      // (see DATA_WINDOW in calibration.js), so redoing a weak area never pushes the
+      // first dots out of the model.
+      wg.params.dataWindowSize = CAL?.DATA_WINDOW || 150;
       wg.params.refineLandmarks = true;
 
       // Disable WebGazer's internal Kalman filter: our Accela filter in content.js
@@ -181,24 +188,38 @@
 
       wg.setGazeListener((data) => {
         if (!running) return;
-        Q.frames++; // tracker sampling rate for the HUD
+        // WebGazer's loop runs per animation frame and re-analyses the SAME camera
+        // image when it outruns the camera. A repeat is not a new observation: it
+        // would pass the steadiness check, shrink jitter and inflate sample counts.
+        if (!isNewVideoFrame()) {
+          FACE.ref = wg.getTracker?.()?.getPositions?.() ?? FACE.ref; // its re-detection is not "fresh"
+          return;
+        }
+        Q.frames++; // tracker sampling rate for the HUD (camera frames)
+        frameSeq++; // every camera frame gets a number (logged with each sample)
+        noteFaceFreshness();
 
-        // Head Motion Mode: 3D head pitch & yaw derived from rigid facial landmarks
+        // Head Motion Mode: 3D head pitch & yaw derived from rigid facial landmarks.
+        // Only from a face seen in THIS frame; with no face the pointer stops.
         if (trackingMode === "head") {
           const head = computeHeadPoseCoords();
           if (head) {
             noteQualitySample(head.x, head.y);
-            post({ evt: "gaze", x: head.x, y: head.y, mode: "head" });
-            return;
+            post({ evt: "gaze", x: head.x, y: head.y, mode: "head", seq: frameSeq, ft: performance.now() });
           }
+          return;
         }
 
-        // When calibrating: stream live gaze coordinates for calibration cursor
+        // When calibrating: record a sample for the active dot if the eyes are steady
+        // (one per camera frame), and stream predictions for the validation dots.
         if (isCalibrating) {
+          collectCalibSample();
           if (data && Number.isFinite(data.x) && Number.isFinite(data.y)) {
-            const clampedX = Math.max(0, Math.min(window.innerWidth, data.x));
-            const clampedY = Math.max(0, Math.min(window.innerHeight, data.y));
-            post({ evt: "calibGaze", x: clampedX, y: clampedY });
+            // Same clamping as the live "gaze" events, so calibration-time validation
+            // and "check accuracy" measure the same quantity.
+            const clampedX = Math.max(-100, Math.min(window.innerWidth + 100, data.x));
+            const clampedY = Math.max(-100, Math.min(window.innerHeight + 100, data.y));
+            post({ evt: "calibGaze", x: clampedX, y: clampedY, seq: frameSeq, ft: performance.now() });
           }
           return;
         }
@@ -211,7 +232,7 @@
           const clampedX = Math.max(-100, Math.min(window.innerWidth + 100, x));
           const clampedY = Math.max(-100, Math.min(window.innerHeight + 100, y));
           noteQualitySample(clampedX, clampedY);
-          post({ evt: "gaze", x: clampedX, y: clampedY, mode: "gaze" });
+          post({ evt: "gaze", x: clampedX, y: clampedY, mode: "gaze", seq: frameSeq, ft: performance.now() });
         }
       });
 
@@ -230,6 +251,15 @@
       }
       console.info("[Drishti/frame] webgazer ready:", typeof wg.isReady === "function" ? wg.isReady() : "n/a");
 
+      // Head mode: reuse the neutral pose saved on an earlier page (if recent).
+      await loadHeadNeutral();
+      applyHeadNeutral();
+
+      // WebGazer's tracker survives stop()/start(): its landmarks from BEFORE this
+      // start must not count as a face seen now.
+      FACE.ref = wg.getTracker?.()?.getPositions?.() ?? null;
+      FACE.freshAt = 0;
+      watchVideoFrames();
       running = true;
       startQualityLoop();
       post({ evt: "ready" });
@@ -239,6 +269,8 @@
       initGestureRecognizer().then((gr) => {
         if (gr) {
           console.info("[Drishti/frame] Gesture recognizer pre-loaded and standing by.");
+          // Head mode has no calibration end to start gestures from.
+          if (running && trackingMode === "head" && !isCalibrating) startGestureLoop();
         }
       });
     } catch (err) {
@@ -382,101 +414,113 @@
     gestureRunning = false;
   }
 
+  // --- Calibration (review problem 6) --------------------------------------------
+  // The content script shows one dot at a time and tells us where it is
+  // ("calibPoint"). We record one sample per camera frame while the user's eyes are
+  // STEADY — judged from the face itself (eyes open, head still, iris still), never
+  // from where the tracker currently thinks they are looking. Grading samples by the
+  // tracker's own guess was circular: a badly-off corner could never be fixed.
   let isCalibrating = false;
   let prevHead = null;
   let prevIris = null;
+  let calibPt = null; // { x, y, target, n, startedAt, relaxed } for the active dot
 
-  function evaluateCalibrationFixation() {
-    if (!wg || !running) return;
-    const tracker = wg.getTracker();
-    if (!tracker) return;
-    const positions = tracker.getPositions();
-
-    if (!positions || positions.length < 468) {
-      post({ evt: "calibFixation", stable: false, reason: "No face detected" });
+  /**
+   * Is the user holding a steady fixation right now? Call once per camera frame.
+   * strict=false (after a few seconds on one dot, or Space) only needs an open-eyed
+   * face, so users with tremor or nystagmus can still finish calibration.
+   */
+  function checkFixation(strict) {
+    const positions = wg?.getTracker?.()?.getPositions?.();
+    if (!FACE.freshThisFrame || !positions || positions.length < 468) {
       prevHead = null;
       prevIris = null;
-      return;
+      return { ok: false, reason: "no-face" };
     }
 
-    // 1. Blink / Eye Openness detection via EAR (Eye Aspect Ratio)
-    // Left eye: upper lid 159, lower lid 145, outer 33, inner 133
+    // 1. Eyes open: eye aspect ratio (lid gap ÷ eye width) of both eyes.
     const p159 = positions[159], p145 = positions[145], p33 = positions[33], p133 = positions[133];
+    const p386 = positions[386], p374 = positions[374], p263 = positions[263], p362 = positions[362];
     const leftH = Math.hypot(p159[0] - p145[0], p159[1] - p145[1]);
     const leftW = Math.hypot(p33[0] - p133[0], p33[1] - p133[1]) || 1;
-    const earLeft = leftH / leftW;
-
-    // Right eye: upper lid 386, lower lid 374, outer 263, inner 362
-    const p386 = positions[386], p374 = positions[374], p263 = positions[263], p362 = positions[362];
     const rightH = Math.hypot(p386[0] - p374[0], p386[1] - p374[1]);
     const rightW = Math.hypot(p263[0] - p362[0], p263[1] - p362[1]) || 1;
-    const earRight = rightH / rightW;
+    if ((leftH / leftW + rightH / rightW) / 2 < 0.125) return { ok: false, reason: "blink" };
 
-    const ear = (earLeft + earRight) / 2;
-    if (ear < 0.125) {
-      post({ evt: "calibFixation", stable: false, reason: "Blinking" });
-      return;
-    }
-
-    // 2. Head Movement detection (Nose bridge landmark 168 or nose tip landmark 1)
+    // 2. Head still: nose-bridge movement since the last frame (video pixels).
+    //    With no previous frame to compare against, steadiness is unknown, not proven.
+    const hadReference = !!(prevHead && prevIris);
     const head = positions[168] || positions[1];
-    let headDelta = 0;
-    if (prevHead) {
-      headDelta = Math.hypot(head[0] - prevHead[0], head[1] - prevHead[1]);
-    }
+    const headDelta = prevHead ? Math.hypot(head[0] - prevHead[0], head[1] - prevHead[1]) : 0;
     prevHead = [head[0], head[1]];
 
-    if (headDelta > 4.5) {
-      post({ evt: "calibFixation", stable: false, reason: "Head moving" });
-      return;
-    }
-
-    // 3. Iris / Eye Fixation Stability
-    let irisDelta = 0;
-    if (positions.length > 468) {
-      // MediaPipe attention mesh with iris landmarks:
-      // Left iris center: 468, Right iris center: 473
+    // 3. Eyes still: iris position inside the eye opening (needs iris landmarks),
+    //    else the eye-corner midpoint relative to the nose bridge.
+    let irisDelta = 0, irisLimit;
+    if (positions.length > 473) {
       const p468 = positions[468], p473 = positions[473];
-      const normIrisLX = (p468[0] - p33[0]) / leftW;
-      const normIrisLY = (p468[1] - p159[1]) / (leftH || 1);
-      const normIrisRX = (p473[0] - p362[0]) / rightW;
-      const normIrisRY = (p473[1] - p386[1]) / (rightH || 1);
-      const curIris = [(normIrisLX + normIrisRX) / 2, (normIrisLY + normIrisRY) / 2];
-
-      if (prevIris) {
-        irisDelta = Math.hypot(curIris[0] - prevIris[0], curIris[1] - prevIris[1]);
-      }
-      prevIris = curIris;
-
-      if (irisDelta > 0.045) {
-        post({ evt: "calibFixation", stable: false, reason: "Eyes moving" });
-        return;
-      }
+      const cur = [
+        ((p468[0] - p33[0]) / leftW + (p473[0] - p362[0]) / rightW) / 2,
+        ((p468[1] - p159[1]) / (leftH || 1) + (p473[1] - p386[1]) / (rightH || 1)) / 2,
+      ];
+      if (prevIris) irisDelta = Math.hypot(cur[0] - prevIris[0], cur[1] - prevIris[1]);
+      prevIris = cur;
+      irisLimit = 0.045;
     } else {
-      // 468-point mesh fallback: eye centers relative to nose bridge
-      const eyeMidX = (p33[0] + p133[0] + p263[0] + p362[0]) / 4;
-      const eyeMidY = (p159[1] + p145[1] + p386[1] + p374[1]) / 4;
-      const relX = eyeMidX - head[0];
-      const relY = eyeMidY - head[1];
-
-      if (prevIris) {
-        irisDelta = Math.hypot(relX - prevIris[0], relY - prevIris[1]);
-      }
-      prevIris = [relX, relY];
-
-      if (irisDelta > 2.5) {
-        post({ evt: "calibFixation", stable: false, reason: "Eyes moving" });
-        return;
-      }
+      const cur = [(p33[0] + p133[0] + p263[0] + p362[0]) / 4 - head[0], (p159[1] + p145[1] + p386[1] + p374[1]) / 4 - head[1]];
+      if (prevIris) irisDelta = Math.hypot(cur[0] - prevIris[0], cur[1] - prevIris[1]);
+      prevIris = cur;
+      irisLimit = 2.5;
     }
 
-    post({ evt: "calibFixation", stable: true, reason: "Eyes steady" });
+    if (!strict) return { ok: true, reason: "relaxed" };
+    if (!hadReference) return { ok: false, reason: "settling" };
+    if (headDelta > 4.5) return { ok: false, reason: "head-moving" };
+    if (irisDelta > irisLimit) return { ok: false, reason: "eyes-moving" };
+    return { ok: true, reason: "steady" };
   }
 
+  /** Start recording samples for one dot (viewport px). */
+  function startCalibPoint(x, y, target) {
+    if (!wg || !running || !isCalibrating || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    calibPt = { x, y, target: Math.max(1, Math.min(40, target | 0)), n: 0, startedAt: performance.now(), relaxed: false };
+    prevHead = null;
+    prevIris = null;
+  }
+
+  /** Called once per camera frame while calibrating. */
+  function collectCalibSample() {
+    const p = calibPt;
+    if (!p) return;
+    const relaxed = p.relaxed || performance.now() - p.startedAt > (CAL?.STRICT_MS || 3000);
+    const fx = checkFixation(!relaxed);
+    if (fx.ok) {
+      try {
+        // Pairs THIS frame's eye features with the dot. WebGazer silently skips the
+        // call when it has no eye features, so count only what it actually stored.
+        const before = regSampleCount();
+        wg.recordScreenPosition(p.x, p.y, "click");
+        const after = regSampleCount();
+        const windowFull = before >= (wg.params?.dataWindowSize || CAL?.DATA_WINDOW || 150);
+        if (after > before || (windowFull && FACE.freshThisFrame)) p.n++;
+      } catch (_) {}
+    }
+    post({ evt: "calibProgress", n: p.n, target: p.target, ok: fx.ok, reason: fx.reason, relaxed });
+    if (p.n >= p.target) {
+      calibPt = null;
+      post({ evt: "calibPointDone", n: p.n });
+    }
+  }
+
+  let calibGen = 0; // bumped by calibration start / stop: invalidates in-flight restores
+
   async function onCalibStart() {
+    calibGen++;
     console.info("[Drishti/frame] Calibration started: stopping gesture loop & clearing old regression data");
     isCalibrating = true;
+    calibPt = null;
     resetQualityBaseline(); // the pose held during calibration becomes the new baseline
+    resetSteadiness();
     prevHead = null;
     prevIris = null;
     stopGestureLoop();
@@ -492,7 +536,9 @@
   function onCalibEnd() {
     console.info("[Drishti/frame] Calibration ended: starting gesture loop");
     isCalibrating = false;
-    commitBaseline(5);
+    calibPt = null;
+    commitBaseline(5, "calibration");
+    resetSteadiness();
     prevHead = null;
     prevIris = null;
     if (gestureRecognizer && running) {
@@ -500,16 +546,163 @@
     }
   }
 
-  function calibrate(x, y) {
-    if (!wg || !running) return;
-    // Correlate current eye features with the on-page point the user is looking at.
-    // The content script sends viewport-pixel coords of the active calibration dot.
+  // --- Saved calibration + head neutral pose (persist across pages) --------------
+  // Stored in this extension's own IndexedDB (chrome-extension:// origin): web pages
+  // cannot read it. Eye images are shrunk to the 10×6-pixel thumbnails WebGazer
+  // actually learns from — enough to rebuild the model, too small to identify anyone.
+  // Expires after CAL.MAX_AGE_MS; "forget calibration" deletes it.
+  const KV_GAZE = "gazeCalibration";
+  const KV_HEAD = "headNeutral";
+  let dbPromise = null;
+
+  function openDb() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open("drishti", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("kv");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      dbPromise.catch(() => { dbPromise = null; });
+    }
+    return dbPromise;
+  }
+
+  async function kv(op, key, value) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("kv", op === "get" ? "readonly" : "readwrite");
+      const store = tx.objectStore("kv");
+      const req = op === "get" ? store.get(key) : op === "put" ? store.put(value, key) : store.delete(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function windowGeometry() {
+    return {
+      innerW: window.innerWidth, innerH: window.innerHeight,
+      outerW: window.outerWidth, outerH: window.outerHeight,
+      screenX: window.screenX, screenY: window.screenY,
+      dpr: window.devicePixelRatio || 1,
+    };
+  }
+
+  function shrinkEye(eye) {
+    const patch = wg.util.resizeEye(eye, 10, 6);
+    return { patch, imagex: eye.imagex, imagey: eye.imagey, width: 10, height: 6 };
+  }
+
+  /** id = the calibration's ID (its creation time, ms), shared with the content
+   *  script so logs and the accuracy card name the same calibration. */
+  async function saveCalibration(validation, id) {
+    if (!wg || !CAL) return;
+    const savedAt = Number.isFinite(id) ? id : Date.now();
     try {
-      wg.recordScreenPosition(x, y, "click");
+      const data = wg.getRegression()?.[0]?.getData?.() || [];
+      const samples = data
+        .filter((s) => s && s.type === "click" && s.eyes?.left && s.eyes?.right)
+        .map((s) => ({ screenPos: [s.screenPos[0], s.screenPos[1]], type: "click", eyes: { left: shrinkEye(s.eyes.left), right: shrinkEye(s.eyes.right) } }));
+      if (!samples.length) return;
+      await kv("put", KV_GAZE, {
+        version: CAL.STORE_VERSION,
+        savedAt,
+        geometry: windowGeometry(),
+        samples,
+        baseline: Q.baseline,
+        validation: validation || null,
+      });
+      if (Q.baselineSource === "calibration") Q.baselineAt = savedAt;
+      console.info(`[Drishti/frame] Calibration saved (${samples.length} samples)`);
+    } catch (err) {
+      console.warn("[Drishti/frame] Could not save calibration:", err?.message || err);
+    }
+  }
+
+  /** Load + check the saved calibration (no camera needed). */
+  async function readSavedCalibration() {
+    let saved = null;
+    try {
+      saved = await kv("get", KV_GAZE);
+    } catch (err) {
+      console.warn("[Drishti/frame] Could not read saved calibration:", err?.message || err);
+    }
+    const chk = CAL.restoreCheck(saved, { now: Date.now(), geometry: windowGeometry() });
+    // An incomplete validation is not a calibration worth reusing.
+    if (chk.ok && saved.validation?.grade === "incomplete") return { saved, chk: { ok: false, reason: "unvalidated" } };
+    return { saved, chk };
+  }
+
+  /** Camera-free: would a restore succeed? Lets auto-resume skip opening the camera. */
+  async function peekCalibration(reqId) {
+    if (!CAL) return post({ evt: "calibPeeked", reqId, ok: false, reason: "error" });
+    const { chk } = await readSavedCalibration();
+    post({ evt: "calibPeeked", reqId, ok: chk.ok, reason: chk.reason });
+  }
+
+  async function restoreCalibration(reqId) {
+    const reply = (extra) => post({ evt: "calibRestored", reqId, ...extra });
+    if (!wg || !running || !CAL) return reply({ ok: false, reason: "not-running" });
+    const gen = calibGen;
+    const { saved, chk } = await readSavedCalibration();
+    // A calibration started (or tracking stopped) while we were reading: don't
+    // overwrite the new model with the old one.
+    if (gen !== calibGen || !running || isCalibrating) return reply({ ok: false, reason: "superseded" });
+    if (!chk.ok) return reply({ ok: false, reason: chk.reason });
+    try {
+      await wg.clearData();
+      if (gen !== calibGen || !running || isCalibrating) return reply({ ok: false, reason: "superseded" });
       const reg = wg.getRegression()?.[0];
-      const count = reg?.getData()?.length || 0;
-      post({ evt: "calibSample", count });
-    } catch (_) {}
+      // Page zoom differs from when it was saved → rescale the dot positions.
+      reg.setData(saved.samples.map((s) => ({ ...s, screenPos: [s.screenPos[0] * chk.scale, s.screenPos[1] * chk.scale] })));
+      Q.baseline = saved.baseline || null; // HUD guides the user back to the calibrated pose
+      Q.baselineSource = Q.baseline ? "restored" : null;
+      Q.baselineAt = Q.baseline ? saved.savedAt : null;
+      Q.acc = null;
+      resetSteadiness();
+      console.info(`[Drishti/frame] Calibration restored (${saved.samples.length} samples, ${chk.ageMin} min old)`);
+      if (gestureRecognizer) startGestureLoop(); // otherwise only a calibration end starts them
+      reply({ ok: true, ageMin: chk.ageMin, savedAt: saved.savedAt, validation: saved.validation || null });
+    } catch (err) {
+      console.warn("[Drishti/frame] Could not restore calibration:", err?.message || err);
+      reply({ ok: false, reason: "error" });
+    }
+  }
+
+  async function forgetCalibration() {
+    savedHead = null;
+    try {
+      await kv("delete", KV_GAZE);
+      await kv("delete", KV_HEAD);
+      post({ evt: "toast", msg: "🗑️ Saved calibration deleted from this computer", ms: 3000 });
+    } catch (err) {
+      post({ evt: "toast", msg: `Could not delete calibration: ${err?.message || err}`, ms: 3500 });
+    }
+  }
+
+  // Head mode's "looking straight ahead" pose. Before, it was re-captured on every
+  // page from wherever the head pointed while the page loaded.
+  let savedHead = null;
+
+  async function loadHeadNeutral() {
+    try {
+      const h = await kv("get", KV_HEAD);
+      savedHead = CAL && CAL.headNeutralCheck(h, Date.now()).ok ? h : null;
+    } catch (_) {
+      savedHead = null;
+    }
+  }
+
+  /** Use the saved neutral pose if there is one; otherwise anchor on the next frame. */
+  function applyHeadNeutral() {
+    neutralYaw = savedHead ? savedHead.yaw : null;
+    neutralPitch = savedHead ? savedHead.pitch : null;
+  }
+
+  function saveHeadNeutral() {
+    if (!CAL || !Number.isFinite(neutralYaw) || !Number.isFinite(neutralPitch)) return;
+    savedHead = { version: CAL.STORE_VERSION, savedAt: Date.now(), yaw: neutralYaw, pitch: neutralPitch };
+    kv("put", KV_HEAD, savedHead).catch(() => {});
   }
 
   function preview(on) {
@@ -537,7 +730,69 @@
     frames: 0,        // tracker callbacks since the last tick (→ sampling rate)
     lastTickAt: 0,
     closedSince: [0, 0], // per eye: when it was first seen closed (0 = open)
+    baselineSource: null, // "calibration" | "restored" | "auto" — where the reference pose came from
+    baselineAt: null,     // when that reference was made (epoch ms)
   };
+
+  // --- Is the face in THIS camera frame? (audit fix A1) ------------------------------
+  // WebGazer keeps its last landmarks when it loses the face (getEyePatches returns
+  // early without clearing them), so getPositions() would keep reporting a face that
+  // is gone and the HUD would freeze on "Tracking: Good". A successful detection
+  // always stores a NEW array, so a changed array reference = a face seen this frame.
+  const FACE = { ref: null, freshThisFrame: false, freshAt: 0, lostPosted: false };
+  const FACE_STALE_MS = 300; // ~3 missed frames at 10 Hz before "no face"
+  let frameSeq = 0;
+
+  function noteFaceFreshness() {
+    const pos = wg?.getTracker?.()?.getPositions?.();
+    FACE.freshThisFrame = !!pos && pos !== FACE.ref && pos.length >= 468;
+    if (FACE.freshThisFrame) {
+      FACE.ref = pos;
+      FACE.freshAt = performance.now();
+      FACE.lostPosted = false;
+    } else if (!faceVisible() && !FACE.lostPosted) {
+      FACE.lostPosted = true;
+      resetSteadiness(); // a frozen pointer has no jitter; don't report "steady"
+      post({ evt: "faceLost" }); // content stops the pointer so nothing dwells/fires
+    }
+  }
+
+  // New-camera-frame detector (requestVideoFrameCallback.presentedFrames). If the
+  // callback is unavailable or silent (e.g. video not composited), every loop
+  // iteration counts as new — the old behaviour — rather than freezing tracking.
+  const VID = { el: null, presented: 0, lastUsed: -1, lastCbAt: 0 };
+  function watchVideoFrames() {
+    const v = document.getElementById("webgazerVideoFeed");
+    if (!v || typeof v.requestVideoFrameCallback !== "function" || VID.el === v) return;
+    VID.el = v;
+    const onFrame = (_now, meta) => {
+      if (VID.el !== v) return;
+      VID.presented = meta?.presentedFrames ?? VID.presented + 1;
+      VID.lastCbAt = performance.now();
+      v.requestVideoFrameCallback(onFrame);
+    };
+    v.requestVideoFrameCallback(onFrame);
+  }
+  function isNewVideoFrame() {
+    if (!VID.el || performance.now() - VID.lastCbAt > 500) return true;
+    if (VID.presented === VID.lastUsed) return false;
+    VID.lastUsed = VID.presented;
+    return true;
+  }
+
+  function faceVisible() {
+    return FACE.freshAt > 0 && performance.now() - FACE.freshAt < FACE_STALE_MS;
+  }
+
+  function resetSteadiness() {
+    Q.s2s = [];
+    Q.lastPt = null;
+  }
+
+  function regSampleCount() {
+    const d = wg?.getRegression?.()?.[0]?.getData?.();
+    return Array.isArray(d) ? d.length : 0;
+  }
   // Webcam assumptions for the ≈cm estimate (documented, not measured):
   const IRIS_MM = 11.7;     // human horizontal iris diameter is ~11.7 mm (±0.5) across adults
   const CAM_HFOV_DEG = 62;  // typical laptop webcam horizontal field of view
@@ -559,6 +814,7 @@
 
   /** Head pose + face size from FaceMesh landmarks (video pixel space). */
   function measureFace() {
+    if (!faceVisible()) return null; // stale landmarks are not a face
     const positions = wg?.getTracker?.()?.getPositions?.();
     if (!positions || positions.length < 468) return null;
     const p1 = positions[1], p168 = positions[168], p33 = positions[33];
@@ -590,9 +846,10 @@
 
     // ≈ distance from iris size (needs the refined 478-point mesh with iris landmarks).
     let distanceCm = null;
+    let irisPx = null;
     if (positions.length >= 478) {
       const d = (i, j) => Math.hypot(positions[i][0] - positions[j][0], positions[i][1] - positions[j][1]);
-      const irisPx = (d(469, 471) + d(474, 476)) / 2;
+      irisPx = (d(469, 471) + d(474, 476)) / 2;
       const focalPx = vw / 2 / Math.tan(((CAM_HFOV_DEG / 2) * Math.PI) / 180);
       const cm = irisPx > 1 ? (focalPx * IRIS_MM) / irisPx / 10 : null;
       distanceCm = cm && cm >= 20 && cm <= 150 ? Math.round(cm) : null;
@@ -602,6 +859,8 @@
       earA,
       earB,
       distanceCm,
+      irisPx, // raw input of the ≈cm estimate (logged so cm can be recomputed)
+      vw,
       yaw: (p1[0] - (p33[0] + p263[0]) / 2) / faceW,
       pitch: (p1[1] - p168[1]) / faceH,
       roll: (Math.atan2(p263[1] - p33[1], p263[0] - p33[0]) * 180) / Math.PI,
@@ -649,16 +908,20 @@
     Q.acc.scale += face.scale;
   }
 
-  function commitBaseline(minSamples = 5) {
+  function commitBaseline(minSamples = 5, source = "auto") {
     const a = Q.acc;
     if (a && a.n >= minSamples) {
       Q.baseline = { yaw: a.yaw / a.n, pitch: a.pitch / a.n, roll: a.roll / a.n, scale: a.scale / a.n };
+      Q.baselineSource = source;
+      Q.baselineAt = Date.now();
     }
     Q.acc = null;
   }
 
   function resetQualityBaseline() {
     Q.baseline = null;
+    Q.baselineSource = null;
+    Q.baselineAt = null;
     Q.acc = null;
   }
 
@@ -681,12 +944,18 @@
       } else if (!Q.baseline) {
         // Head mode (no calibration) or a reset: settle on the first ~2 s.
         addToBaseline(face);
-        if (Q.acc.n >= 10) commitBaseline(10);
+        if (Q.acc.n >= 10) commitBaseline(10, "auto");
       }
     }
     const s2s = Q.s2s;
     post({
       evt: "quality",
+      seq: frameSeq,              // tracker frame counter at this reading
+      frameMs: Math.round(now),   // frame clock (performance.now)
+      irisPx: face?.irisPx ?? null,
+      videoW: face?.vw ?? null,
+      baselineSource: Q.baselineSource,
+      baselineAt: Q.baselineAt,
       faceFound: !!face,
       yaw: face?.yaw ?? null,
       pitch: face?.pitch ?? null,
@@ -726,7 +995,7 @@
   let lastRawHeadPitch = 0;
 
   function computeHeadPoseCoords() {
-    if (!wg || !running) return null;
+    if (!wg || !running || !FACE.freshThisFrame) return null; // no face in this frame → no pointer
     const tracker = wg.getTracker();
     if (!tracker) return null;
     const positions = tracker.getPositions();
@@ -757,10 +1026,12 @@
     lastRawHeadYaw = rawYaw;
     lastRawHeadPitch = rawPitch;
 
-    // Auto-anchor neutral reference on initial face capture
+    // Auto-anchor neutral reference on initial face capture (only when no recent
+    // neutral pose was saved on an earlier page), and remember it for later pages.
     if (neutralYaw === null || neutralPitch === null) {
       neutralYaw = rawYaw;
       neutralPitch = rawPitch;
+      saveHeadNeutral();
     }
 
     const deltaYaw = rawYaw - neutralYaw;
@@ -780,11 +1051,16 @@
   }
 
   function recenterHeadPose() {
+    if (trackingMode === "head" && !faceVisible()) {
+      post({ evt: "toast", msg: "Can't see your face — look at the camera, then say \u201crecenter\u201d again", ms: 3000 });
+      return;
+    }
     if (Number.isFinite(lastRawHeadYaw) && Number.isFinite(lastRawHeadPitch) && lastRawHeadPitch !== 0) {
       neutralYaw = lastRawHeadYaw;
       neutralPitch = lastRawHeadPitch;
       console.info(`[Drishti/frame] Head pose re-centered to neutral: yaw=${neutralYaw.toFixed(3)}, pitch=${neutralPitch.toFixed(3)}`);
       post({ evt: "toast", msg: "🎯 Head pose re-centered to neutral", ms: 2000 });
+      if (trackingMode === "head") saveHeadNeutral(); // later pages start from this pose
     } else {
       neutralYaw = null;
       neutralPitch = null;
@@ -994,11 +1270,23 @@
   function stop() {
     stopGestureLoop();
     stopQualityLoop();
+    calibGen++;
+    calibPt = null;
+    isCalibrating = false;
+    FACE.freshAt = 0;
+    FACE.lostPosted = false;
+    VID.el = null;
     if (!wg) return;
     try {
       wg.clearGazeListener();
       wg.pause();
-      wg.end(); // releases the camera + removes WebGazer's video element
+      // WebGazer's end() only pauses and removes its elements; it never stops the
+      // camera. Stop the tracks ourselves so the camera light really goes off
+      // (and a later start() doesn't stack a second stream on top).
+      const video = document.getElementById("webgazerVideoFeed");
+      video?.srcObject?.getTracks?.().forEach((t) => t.stop());
+      if (video) video.srcObject = null;
+      wg.end();
     } catch (_) {}
     running = false;
     document.documentElement.classList.remove("show");
@@ -1023,8 +1311,14 @@
     switch (d.cmd) {
       case "start":         start(d.opts || {}); break;
       case "calibStart":    onCalibStart(); break;
-      case "calibrate":     calibrate(d.x, d.y); break;
+      case "calibPoint":    startCalibPoint(d.x, d.y, d.target); break;
+      case "calibRelax":    if (calibPt) calibPt.relaxed = true; break;
+      case "calibPointStop": calibPt = null; break;
       case "calibEnd":      onCalibEnd(); break;
+      case "calibSave":     saveCalibration(d.validation, d.id); break;
+      case "calibRestore":  restoreCalibration(d.reqId); break;
+      case "calibPeek":     peekCalibration(d.reqId); break;
+      case "calibForget":   forgetCalibration(); break;
       case "startGestures": startGestureLoop(); break;
       case "stopGestures":  stopGestureLoop(); break;
       case "startAudio":    startAudioProcessor(); break;
@@ -1032,8 +1326,8 @@
       case "setTrackingMode":
         trackingMode = d.mode === "head" ? "head" : "gaze";
         resetQualityBaseline();
-        neutralYaw = null;
-        neutralPitch = null;
+        applyHeadNeutral();
+        if (trackingMode === "head" && running && gestureRecognizer && !isCalibrating) startGestureLoop();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
         break;
       case "recenter":

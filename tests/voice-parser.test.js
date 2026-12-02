@@ -213,6 +213,22 @@ check([
   ["download log", { action: "hud-log" }],
 ]);
 
+// --- Calibration ------------------------------------------------------------------
+check([
+  ["calibrate", { action: "calibrate" }],
+  ["recalibrate", { action: "calibrate" }],
+  ["re calibrate", { action: "calibrate" }],
+  ["calibrate again", { action: "calibrate" }],
+  ["start calibration", { action: "calibrate" }],
+  ["check accuracy", { action: "validate" }],
+  ["test my accuracy", { action: "validate" }],
+  ["check tracking accuracy", { action: "validate" }],
+  ["forget calibration", { action: "calib-forget" }],
+  ["clear my calibration", { action: "calib-forget" }],
+  ["recenter", { action: "recenter" }],                                     // unchanged
+  ["search calibration tips", { action: "search", query: "calibration tips" }], // search still wins
+]);
+
 // --- Start dictation --------------------------------------------------------------
 check([
   ["dictate", { action: "dictation-start" }],

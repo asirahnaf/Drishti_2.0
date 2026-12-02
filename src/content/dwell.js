@@ -14,10 +14,39 @@
 
 (() => {
   "use strict";
-  const NS = (window.Drishti = window.Drishti || {});
+  const root = typeof window !== "undefined" ? window : globalThis;
+  const NS = (root.Drishti = root.Drishti || {});
   const log = (...a) => NS.log?.(...a);
 
   const STATE = { IDLE: "IDLE", HOVER: "HOVER", COOLDOWN: "COOLDOWN" };
+
+  // Sticky buttons (review problem 6). Gaze and head pointers jitter; without this,
+  // a pointer on the border between two buttons flips between them and the dwell
+  // ring restarts from 0 on every flip. The button being dwelled keeps the lock
+  // until another one is CLEARLY nearer (by 25% of a button height) for 150 ms.
+  const STICKY_MARGIN = 0.25;
+  const STICKY_HOLD_MS = 150;
+
+  /**
+   * Pure choice of the zone under a gaze/head pointer.
+   * @param {{zone:object, distY:number, height:number}[]} cands zones in the trigger band
+   * @param {string|null} currentId zone being dwelled now
+   * @param {{id:string, since:number}|null} challenger a nearer zone waiting to take over
+   * @returns {{zone:object|null, challenger:object|null}}
+   */
+  function chooseZone(cands, currentId, challenger, now) {
+    if (!cands.length) return { zone: null, challenger: null };
+    const best = cands.reduce((a, c) => (c.distY < a.distY ? c : a));
+    const cur = currentId ? cands.find((c) => c.zone.id === currentId) : null;
+    if (!cur || best === cur) return { zone: best.zone, challenger: null };
+    const clearlyNearer = best.distY < cur.distY - STICKY_MARGIN * cur.height;
+    if (!clearlyNearer) return { zone: cur.zone, challenger: null };
+    if (challenger?.id === best.zone.id) {
+      if (now - challenger.since >= STICKY_HOLD_MS) return { zone: best.zone, challenger: null };
+      return { zone: cur.zone, challenger };
+    }
+    return { zone: cur.zone, challenger: { id: best.zone.id, since: now } };
+  }
 
   class DwellEngine {
     /**
@@ -37,6 +66,7 @@
       this.point = null; // { x, y } last known viewport point
       this.state = STATE.IDLE;
       this.zoneId = null; // zone currently being dwelled
+      this._challenger = null; // nearer zone waiting to take the lock (sticky buttons)
       this.enterAt = 0; // performance.now() when HOVER began
       this.cooldownUntil = 0;
 
@@ -74,6 +104,7 @@
     _reset(state) {
       this.state = state;
       this.zoneId = null;
+      this._challenger = null;
       this.progress = 0;
       this.lastTickTime = 0;
     }
@@ -94,9 +125,8 @@
         return null;
       }
 
-      // 2. Gaze input: Wide 35% horizontal Voronoi acquisition
-      let bestZone = null;
-      let minDistanceY = Infinity;
+      // 2. Gaze input: Wide 35% horizontal Voronoi acquisition, made sticky
+      const cands = [];
 
       for (const z of this.zones) {
         const r = z.getRect();
@@ -109,21 +139,21 @@
         // Must be within expanded horizontal trigger band (right 35% of viewport)
         if (x >= r.left && x <= (r.right + 30)) {
           const centerY = (r.top + r.bottom) / 2;
-          const distY = Math.abs(y - centerY);
-          // Unambiguously choose the button whose vertical center is closest to gaze Y
-          if (distY < minDistanceY) {
-            minDistanceY = distY;
-            bestZone = z;
-          }
+          cands.push({ zone: z, distY: Math.abs(y - centerY), height: Math.max(1, r.bottom - r.top) });
         }
       }
-      return bestZone;
+      // Nearest button by vertical center, but the one being dwelled keeps the lock
+      // unless another is clearly nearer for a moment (see chooseZone).
+      const pick = chooseZone(cands, this.zoneId, this._challenger, performance.now());
+      this._challenger = pick.challenger;
+      return pick.zone;
     }
 
     _tick(now) {
       if (!this._running) return;
 
-      const dt = this.lastTickTime ? (now - this.lastTickTime) : 16;
+      // Cap the step: after a stall (hidden tab, busy page) the gap is not dwell time.
+      const dt = Math.min(100, this.lastTickTime ? (now - this.lastTickTime) : 16);
       this.lastTickTime = now;
 
       // Cooldown: ignore all input until it elapses.
@@ -147,8 +177,9 @@
           this.progress = 0;
         }
 
-        // Accumulate progress
-        this.progress = Math.min(1, this.progress + dt / this.dwellMs);
+        // Accumulate progress, but not while another button is challenging the lock
+        // (the user has probably moved on; don't let the old button fire meanwhile).
+        if (!this._challenger) this.progress = Math.min(1, this.progress + dt / this.dwellMs);
 
         if (this.progress >= 1) {
           // FIRE
@@ -187,4 +218,6 @@
 
   NS.DwellEngine = DwellEngine;
   NS.DWELL_STATE = STATE;
+
+  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine };
 })();
