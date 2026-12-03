@@ -16,7 +16,13 @@
 //   accuracy  = distance from the dot to the MEAN of that dot's samples (px)
 //   precision = RMS distance between consecutive samples (px)
 //   degrees   = atan(px / px_per_cm / distance_cm)
+//   spread    = sample SD of the samples' 2-D distances from their mean (n − 1)
+//   ±         = 2 × √(Σ SE²) / dots, with SE = spread / √n per dot (≈ 95 %)
+//   sample Hz = median over dots of (n − 1) / (last t − first t)
 // Run totals are the mean over dots with ≥ 3 samples.
+// Grade: "incomplete" (< 4 dots measured), else "unreliable" when < 4 dots have
+// ≥ 8 samples or when a ± over 2° spans two grade bands, else good/fair/poor.
+// Logs written before the ± columns existed are checked with the earlier rule.
 
 "use strict";
 
@@ -24,6 +30,8 @@ const MIN_SAMPLES = 3;
 const PX_PER_CM = 96 / 2.54; // the documented CSS-pixel assumption the extension logs
 const MIN_VALID_DOTS = 4;
 const GRADE_DEG = { good: 3, fair: 5 };
+const MIN_DOT_SAMPLES = 8;
+const MAX_UNCERTAINTY_DEG = 2;
 
 function parseCsv(text) {
   const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
@@ -44,8 +52,15 @@ function dotStats(points) {
   const my = points.reduce((a, p) => a + p.y, 0) / n;
   let sq = 0;
   for (let i = 1; i < n; i++) sq += (points[i].x - points[i - 1].x) ** 2 + (points[i].y - points[i - 1].y) ** 2;
+  let dev = 0;
+  for (const p of points) dev += (p.x - mx) ** 2 + (p.y - my) ** 2;
+  const spread = round1(Math.sqrt(dev / (n - 1)));
+  const dt = points[n - 1].t - points[0].t;
   const { tx, ty } = points[0];
-  return { n, acc: round1(Math.hypot(mx - tx, my - ty)), prec: round1(Math.sqrt(sq / (n - 1))) };
+  return {
+    n, acc: round1(Math.hypot(mx - tx, my - ty)), prec: round1(Math.sqrt(sq / (n - 1))),
+    se: round1(spread / Math.sqrt(n)), hz: dt > 0 ? round1(((n - 1) * 1000) / dt) : null,
+  };
 }
 
 /**
@@ -110,8 +125,23 @@ function recompute(samplesText, accuracyText, { tolPx = 0.15, tolDeg = 0.11 } = 
       const accDeg = acc == null ? null : deg(acc);
       cmp("accuracy_deg", accDeg == null ? null : round1(accDeg), tolDeg);
       cmp("precision_deg", prec == null ? null : round1(deg(prec)), tolDeg);
-      const grade = valid.length < MIN_VALID_DOTS || accDeg == null ? "incomplete"
-        : accDeg <= GRADE_DEG.good ? "good" : accDeg <= GRADE_DEG.fair ? "fair" : "poor";
+      const band = (d) => (d <= GRADE_DEG.good ? "good" : d <= GRADE_DEG.fair ? "fair" : "poor");
+      let grade = valid.length < MIN_VALID_DOTS || accDeg == null ? "incomplete" : band(accDeg);
+      if ("uncertainty_px" in row) {
+        // ± on the average, samples per dot, sample rate — then the reliability rule
+        const unc = valid.length ? round1((2 * Math.sqrt(valid.reduce((a, s) => a + s.se * s.se, 0))) / valid.length) : null;
+        const uncDeg = unc == null ? null : round1(deg(unc));
+        const reliable = valid.filter((s) => s.n >= MIN_DOT_SAMPLES).length;
+        const rates = valid.map((s) => s.hz).filter((h) => h != null).sort((a, b) => a - b);
+        const mid = rates.length >> 1;
+        const hz = rates.length ? Math.round(rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2) : null;
+        cmp("uncertainty_px", unc, tolPx);
+        cmp("uncertainty_deg", uncDeg, tolDeg);
+        cmp("reliable_dots", reliable, 0);
+        cmp("sample_hz", hz, 1);
+        const tooWide = uncDeg != null && uncDeg > MAX_UNCERTAINTY_DEG && band(Math.max(0, accDeg - uncDeg)) !== band(accDeg + uncDeg);
+        if (grade !== "incomplete" && (reliable < MIN_VALID_DOTS || tooWide)) grade = "unreliable";
+      }
       checked++;
       if (grade !== row.grade) mismatches.push({ field: "grade", logged: row.grade, recomputed: grade });
       // Bad dots: no usable samples, or more than 5° off.

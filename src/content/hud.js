@@ -233,6 +233,9 @@
       if (info.hz != null) {
         const slow = q.issues.find((i) => i.code === "slow");
         parts.push(`<span class="${slow ? (slow.severity === "poor" ? "bad" : "warn") : ""}">${info.hz} Hz</span>`);
+        // What the camera delivered, so a slow tracker can be told apart from a slow camera.
+        const cam = Number(raw?.camFps);
+        if (Number.isFinite(cam)) parts.push(`camera ${Math.round(cam)} fps`);
       }
       if (info.eyes) {
         const eyeIssue = q.issues.find((i) => i.code === "one-eye" || i.code === "eyes-closed");

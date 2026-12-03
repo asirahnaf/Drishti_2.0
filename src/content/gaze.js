@@ -480,7 +480,8 @@
       const made = Number.isFinite(r.savedAt)
         ? new Date(r.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "earlier";
       const v = r.validation;
-      const then = v?.accuracyDeg != null && v.grade !== "incomplete" ? `, ≈${v.accuracyDeg}° when made` : "";
+      const pm = v?.uncertaintyDeg != null ? ` ± ${v.uncertaintyDeg}` : "";
+      const then = v?.accuracyDeg != null && v.grade !== "incomplete" ? `, ≈${v.accuracyDeg}${pm}° when made` : "";
       this.toast(`👁️ Reusing your calibration made ${made} (${r.ageMin} min ago${then}). Say "check accuracy" to measure it now, or "calibrate" to redo`, ms);
       this.onRestored(r);
     }
@@ -772,7 +773,11 @@
         samples = [];
         this._valDistOn = true;
         ui.mode("record validate");
+        // At least VALIDATE_COLLECT_MS; a slow tracker gets longer (up to the cap)
+        // so the dot ends with enough samples to say something.
+        const tRec = performance.now();
         await this._wait(session, CAL.VALIDATE_COLLECT_MS);
+        while (!CAL.collectDone(samples.length, performance.now() - tRec)) await this._wait(session, 100);
         this._valDistOn = false;
         raw.push({ target: { x, y }, samples });
         dots.push(CAL.summarizeDot(samples, { x, y }));
@@ -811,7 +816,9 @@
       const title = {
         good: "✅ Accuracy good", fair: "🟡 Accuracy fair", poor: "🔴 Accuracy rough",
         incomplete: "⚪ Accuracy check incomplete",
+        unreliable: "⚪ Not enough evidence for a grade",
       }[rep.grade];
+      const hzTxt = rep.sampleHz != null ? `${rep.sampleHz} Hz` : "an unknown rate";
       const tip = {
         good: "",
         fair: "Bigger targets will be easier. Better light helps.",
@@ -819,6 +826,10 @@
           ? "Say “recenter” while looking straight ahead, then “check accuracy”."
           : "Check the light, sit at arm's length, then say “calibrate”.",
         incomplete: `Only ${rep.measured} of ${rep.total} dots were measured (face not seen?). No grade from so few.`,
+        unreliable: (rep.reliableDots < Math.min(CAL.MIN_VALID_DOTS, rep.total)
+          ? `Too few samples per dot (fewest: ${rep.minDotN}; a grade needs ${CAL.MIN_DOT_SAMPLES}+ on ${CAL.MIN_VALID_DOTS} dots) — the tracker ran at ${hzTxt}.`
+          : `The samples are too scattered: ± ${rep.uncertaintyDeg}° could mean good or poor.`)
+          + ` The average alone would read “${rep.indicativeGrade}”. Say “check accuracy” to measure again.`,
       }[rep.grade];
       const nSamples = v.raw.reduce((a, d) => a + d.samples.length, 0);
       const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -844,13 +855,15 @@
         return el;
       };
       add("title", title);
-      add("big", `${fmt(rep.accuracyPx, rep.accuracyDeg)} off target`);
+      const pm = rep.uncertaintyPx != null ? ` ± ${rep.uncertaintyPx} px` : "";
+      add("big", `${fmt(rep.accuracyPx, rep.accuracyDeg)}${pm} off target`);
       if (previous) add("small", `Before improving the weak area: ${fmt(previous.accuracyPx, previous.accuracyDeg)}`);
       ui.card.appendChild(this._resultPlot(v));
-      add("small", `${nSamples} live gaze samples on ${rep.measured}/${rep.total} dots · jitter ${rep.precisionPx ?? "?"} px (RMS step)`);
+      add("small", `${nSamples} live gaze samples on ${rep.measured}/${rep.total} dots (fewest on one dot: ${rep.minDotN}) · tracker ${hzTxt}`);
+      add("small", `Jitter ${rep.precisionPx ?? "?"} px (RMS step between samples; larger when the tracker is slow)`);
       add("small", source);
       if (tip) add("small", tip);
-      add("fine", `Degrees assume 96 px/inch and ${distTxt}. Run ${v.runId} — raw samples are in “save tracking log”.`);
+      add("fine", `Degrees assume 96 px/inch and ${distTxt}. ± is ≈95 % (2 × standard error over the dots). Run ${v.runId} — raw samples are in “save tracking log”.`);
       add("fine", "Space or Esc: close");
       this._resultShowing = true;
     }

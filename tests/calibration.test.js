@@ -183,3 +183,86 @@ test("accuracy CSV logs any recenter offset applied to the pointer", () => {
   assert.equal(cells[cols.indexOf("recenter_dx")], "12.3");
   assert.equal(cells[cols.indexOf("recenter_dy")], "-3");
 });
+
+// --- Reliability: enough samples, and an honest ± on the average ---------------------
+
+const cloud = (cx, cy, n, r, dtMs) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (i * 2 * Math.PI) / n; // samples spread evenly around their centre
+    return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), t: i * dtMs, seq: i };
+  });
+
+test("summarizeDot: spread around the mean, its standard error, and the sample rate", () => {
+  const s = C.summarizeDot(cloud(500, 300, 20, 100, 50), { x: 500, y: 300 });
+  // every sample is 100 px from the mean: sample SD = sqrt(20·100²/19)
+  assert.equal(s.spreadPx, Math.round(Math.sqrt((20 * 100 * 100) / 19) * 10) / 10);
+  assert.equal(s.sePx, Math.round((s.spreadPx / Math.sqrt(20)) * 10) / 10);
+  assert.equal(s.rateHz, 20, "one sample every 50 ms");
+  const noTime = C.summarizeDot(pts([[1, 1], [2, 2], [3, 3]]), { x: 0, y: 0 });
+  assert.equal(noTime.rateHz, null, "no timestamps → rate unknown, not invented");
+});
+
+test("validationReport: ± uncertainty, fewest samples, tracker rate", () => {
+  const dots = [0, 1, 2, 3, 4].map(() => C.summarizeDot(cloud(560, 300, 20, 40, 50), { x: 500, y: 300 }));
+  const r = C.validationReport(dots, { distanceCm: 60 });
+  const se = dots[0].sePx;
+  assert.equal(r.uncertaintyPx, Math.round(((2 * Math.sqrt(5 * se * se)) / 5) * 10) / 10);
+  assert.equal(r.uncertaintyDeg, Math.round(C.pxToDeg(r.uncertaintyPx, 60) * 10) / 10);
+  assert.equal(r.reliableDots, 5);
+  assert.equal(r.minDotN, 20);
+  assert.equal(r.sampleHz, 20);
+  assert.equal(r.grade, "good"); // 60 px at 60 cm ≈ 1.5°, ± well under 1°
+});
+
+test("few samples per dot → 'unreliable', never a grade (the 5 Hz case)", () => {
+  // 5 samples per dot, tight and on target: the average looks great, but 5 samples
+  // are not enough evidence for any grade.
+  const dots = [0, 1, 2, 3, 4].map(() => C.summarizeDot(cloud(510, 300, 5, 10, 200), { x: 500, y: 300 }));
+  const r = C.validationReport(dots, { distanceCm: 60 });
+  assert.equal(r.reliableDots, 0);
+  assert.equal(r.grade, "unreliable");
+  assert.equal(r.indicativeGrade, "good", "what the average alone would have said is kept for the card");
+});
+
+test("enough samples but a huge scatter → 'unreliable' (± too wide to grade)", () => {
+  // the user's real run: ~400 px scatter → ± several degrees
+  const dots = [0, 1, 2, 3, 4].map(() => C.summarizeDot(cloud(650, 300, 10, 400, 100), { x: 500, y: 300 }));
+  const r = C.validationReport(dots, { distanceCm: 56 });
+  assert.equal(r.reliableDots, 5);
+  assert.ok(r.uncertaintyDeg > C.MAX_UNCERTAINTY_DEG, `±${r.uncertaintyDeg}°`);
+  assert.equal(r.grade, "unreliable");
+});
+
+test("'incomplete' still wins over 'unreliable' (too few dots measured at all)", () => {
+  const few = C.summarizeDot(cloud(510, 300, 4, 10, 200), { x: 500, y: 300 });
+  const r = C.validationReport([few, null, null, null, null], { distanceCm: 60 });
+  assert.equal(r.grade, "incomplete");
+  assert.equal(r.indicativeGrade, null);
+});
+
+test("collectDone: at least the minimum time, then until enough samples or the cap", () => {
+  assert.equal(C.collectDone(30, C.VALIDATE_COLLECT_MS - 1), false, "never before the minimum time");
+  assert.equal(C.collectDone(C.VALIDATE_TARGET_SAMPLES, C.VALIDATE_COLLECT_MS), true);
+  assert.equal(C.collectDone(5, C.VALIDATE_COLLECT_MS + 500), false, "slow camera → keep collecting");
+  assert.equal(C.collectDone(5, C.VALIDATE_MAX_COLLECT_MS), true, "…but never past the cap");
+});
+
+test("accuracy CSV logs the ±, reliable dots and sample rate", () => {
+  const dots = [0, 1, 2, 3, 4].map(() => C.summarizeDot(cloud(560, 300, 20, 40, 50), { x: 500, y: 300 }));
+  const rep = C.validationReport(dots, { distanceCm: 60 });
+  const cols = C.validationCsvHeader().split(",");
+  const cells = C.validationCsvRow(rep, { kind: "check", runId: "r1" }).split(",");
+  assert.equal(cells.length, cols.length);
+  assert.equal(cells[cols.indexOf("uncertainty_px")], String(rep.uncertaintyPx));
+  assert.equal(cells[cols.indexOf("uncertainty_deg")], String(rep.uncertaintyDeg));
+  assert.equal(cells[cols.indexOf("reliable_dots")], "5");
+  assert.equal(cells[cols.indexOf("sample_hz")], "20");
+});
+
+test("a wide ± does not hide a clearly bad result (poor across the whole ± range)", () => {
+  // ≈ 600 px off with ~100 px ± at 56 cm: about 15 ± 3°, poor either way
+  const dots = [0, 1, 2, 3, 4].map(() => C.summarizeDot(cloud(1100, 300, 15, 400, 66), { x: 500, y: 300 }));
+  const r = C.validationReport(dots, { distanceCm: 56 });
+  assert.ok(r.uncertaintyDeg > C.MAX_UNCERTAINTY_DEG, `±${r.uncertaintyDeg}°`);
+  assert.equal(r.grade, "poor");
+});

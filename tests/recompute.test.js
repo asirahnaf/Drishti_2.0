@@ -104,3 +104,46 @@ test("an honest run with no samples at all (camera covered) passes as incomplete
   const forged = editCell(csvs([empty]).accuracy, "accuracy_px", "40");
   assert.equal(recompute(csvs([empty]).samples, forged).ok, false, "claiming numbers with no samples is still caught");
 });
+
+// --- Reliability (± and samples per dot) -------------------------------------------
+
+// A run like the user's 5 Hz one: few, widely scattered samples per dot.
+function sparseRun(runId) {
+  const raw = C.VALIDATION_POINTS.map((p, i) => {
+    const target = { x: p.x * 1280, y: p.y * 720 };
+    const samples = Array.from({ length: 5 }, (_, k) => ({
+      x: target.x + 60 + Math.cos(k * 1.3 + i) * 350, y: target.y + Math.sin(k * 1.3 + i) * 300, t: k * 200, seq: 50 + k,
+    }));
+    return { target, samples };
+  });
+  const rep = C.validationReport(raw.map((r) => C.summarizeDot(r.samples, r.target)), { distanceCm: 56 });
+  return {
+    rep,
+    sampleRows: C.sampleCsvRows(runId, raw, { viewportW: 1280, viewportH: 720 }),
+    accRow: C.validationCsvRow(rep, { mode: "gaze", kind: "check", runId, calibSource: { kind: "fresh", id: 1, ageMin: 0 } }),
+  };
+}
+
+test("an honest 'unreliable' run passes, and its ± / samples / rate are re-derived", () => {
+  const s = sparseRun("r5");
+  assert.equal(s.rep.grade, "unreliable");
+  const { samples, accuracy } = csvs([s]);
+  const res = recompute(samples, accuracy);
+  assert.equal(res.ok, true, JSON.stringify(res.runs));
+  assert.ok(res.runs[0].checked >= 23, "uncertainty, reliable dots and sample rate are checked too");
+});
+
+test("upgrading 'unreliable' to a grade, or shrinking the ±, is caught", () => {
+  const { samples, accuracy } = csvs([sparseRun("r5")]);
+  assert.equal(recompute(samples, editCell(accuracy, "grade", "fair")).ok, false);
+  assert.equal(recompute(samples, editCell(accuracy, "uncertainty_px", "5")).ok, false);
+  assert.equal(recompute(samples, editCell(accuracy, "reliable_dots", "5")).ok, false);
+  assert.equal(recompute(samples, editCell(accuracy, "sample_hz", "30")).ok, false);
+});
+
+test("logs from before the ± columns are still checked (with the earlier rule)", () => {
+  const { samples, accuracy } = csvs([honest()]);
+  const lines = accuracy.split("\r\n").map((l) => l.split(",").slice(0, -4).join(","));
+  const res = recompute(samples, lines.join("\r\n"));
+  assert.equal(res.ok, true, JSON.stringify(res.runs));
+});

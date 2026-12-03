@@ -188,6 +188,7 @@
 
       wg.setGazeListener((data) => {
         if (!running) return;
+        perfLoopTick();
         // WebGazer's loop runs per animation frame and re-analyses the SAME camera
         // image when it outruns the camera. A repeat is not a new observation: it
         // would pass the steadiness check, shrink jitter and inflate sample counts.
@@ -260,6 +261,7 @@
       FACE.ref = wg.getTracker?.()?.getPositions?.() ?? null;
       FACE.freshAt = 0;
       watchVideoFrames();
+      instrumentPipeline();
       running = true;
       startQualityLoop();
       post({ evt: "ready" });
@@ -365,6 +367,7 @@
       }
 
       gestureRunning = true;
+      const gT0 = performance.now();
       try {
         gestureCtx.drawImage(video, 0, 0, 320, 180);
         const nowMs = performance.now();
@@ -402,6 +405,7 @@
         // Ignore single frame slips
       } finally {
         gestureRunning = false;
+        PERF.gestMs += performance.now() - gT0;
       }
     }, 400);
   }
@@ -760,6 +764,73 @@
   // New-camera-frame detector (requestVideoFrameCallback.presentedFrames). If the
   // callback is unavailable or silent (e.g. video not composited), every loop
   // iteration counts as new — the old behaviour — rather than freezing tracking.
+  // --- Where does each frame's time go? (diagnostics for the tracking log) ------------
+  // camFps   camera frames the <video> presented per second (requestVideoFrameCallback)
+  // loopHz   WebGazer loop iterations per second, including repeats of the same image
+  // meshMs   mean wall time of one FaceMesh pass (tracker.getEyePatches)
+  // predictMs mean time of one gaze-model prediction (regression.predict)
+  // gestureMsPerS / audioMsPerS / longTaskMsPerS  main-thread time per second spent on
+  //          hand gestures, the voice VAD, and any task over 50 ms (browser-reported)
+  // maxGapMs longest pause between two loop iterations
+  const PERF = {
+    loops: 0, lastLoopAt: 0, maxGap: 0, meshMs: 0, meshN: 0, predMs: 0, predN: 0,
+    gestMs: 0, audioMs: 0, longMs: 0, presentedAtTick: null, observer: null,
+  };
+  function perfLoopTick() {
+    const t = performance.now();
+    if (PERF.lastLoopAt) PERF.maxGap = Math.max(PERF.maxGap, t - PERF.lastLoopAt);
+    PERF.lastLoopAt = t;
+    PERF.loops++;
+  }
+  function instrumentPipeline() {
+    const timed = (obj, name, onDone) => {
+      if (!obj || typeof obj[name] !== "function" || obj[name].__drishtiTimed) return;
+      const fn = obj[name];
+      const wrapped = function (...args) {
+        const t0 = performance.now();
+        const r = fn.apply(this, args);
+        if (r && typeof r.then === "function") return r.finally(() => onDone(performance.now() - t0));
+        onDone(performance.now() - t0);
+        return r;
+      };
+      wrapped.__drishtiTimed = true;
+      obj[name] = wrapped;
+    };
+    try {
+      timed(wg.getTracker?.(), "getEyePatches", (ms) => { PERF.meshMs += ms; PERF.meshN++; });
+      for (const reg of wg.getRegression?.() || []) timed(reg, "predict", (ms) => { PERF.predMs += ms; PERF.predN++; });
+    } catch (e) {
+      console.warn("[Drishti/frame] timing diagnostics unavailable:", e);
+    }
+    if (!PERF.observer && typeof PerformanceObserver === "function") {
+      try {
+        PERF.observer = new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) PERF.longMs += e.duration;
+        });
+        PERF.observer.observe({ type: "longtask", buffered: false });
+      } catch (_) { PERF.observer = null; }
+    }
+  }
+  function perfWindow(now, since) {
+    const dt = since ? now - since : 0;
+    const perS = (v) => (dt > 0 ? Math.round((v * 1000) / dt) : null);
+    const presented = VID.el ? VID.presented : null;
+    const out = {
+      camFps: presented != null && PERF.presentedAtTick != null ? perS(presented - PERF.presentedAtTick) : null,
+      loopHz: perS(PERF.loops),
+      meshMs: PERF.meshN ? Math.round((PERF.meshMs / PERF.meshN) * 10) / 10 : null,
+      predictMs: PERF.predN ? Math.round((PERF.predMs / PERF.predN) * 10) / 10 : null,
+      gestureMsPerS: perS(PERF.gestMs),
+      audioMsPerS: perS(PERF.audioMs),
+      longTaskMsPerS: perS(PERF.longMs),
+      maxGapMs: PERF.maxGap ? Math.round(PERF.maxGap) : null,
+    };
+    PERF.presentedAtTick = presented;
+    PERF.loops = 0; PERF.maxGap = 0; PERF.meshMs = 0; PERF.meshN = 0; PERF.predMs = 0; PERF.predN = 0;
+    PERF.gestMs = 0; PERF.audioMs = 0; PERF.longMs = 0;
+    return out;
+  }
+
   const VID = { el: null, presented: 0, lastUsed: -1, lastCbAt: 0 };
   function watchVideoFrames() {
     const v = document.getElementById("webgazerVideoFeed");
@@ -929,6 +1000,7 @@
     if (!running) return;
     const now = performance.now();
     const hz = Q.lastTickAt ? Math.round((Q.frames * 1000) / (now - Q.lastTickAt)) : null;
+    const perf = perfWindow(now, Q.lastTickAt);
     Q.frames = 0;
     Q.lastTickAt = now;
     const face = measureFace();
@@ -969,6 +1041,7 @@
       baseline: Q.baseline,
       calibrating: isCalibrating,
       mode: trackingMode,
+      ...perf,
     });
   }
 
@@ -982,6 +1055,8 @@
     Q.timer = null;
     Q.frames = 0;
     Q.lastTickAt = 0;
+    PERF.presentedAtTick = null;
+    PERF.lastLoopAt = 0;
     Q.closedSince = [0, 0];
     Q.s2s = [];
     Q.lastPt = null;
@@ -1154,6 +1229,10 @@
 
       scriptNode.onaudioprocess = (e) => {
         if (!isAudioRunning) return;
+        const aT0 = performance.now();
+        try { audioProcess(e); } finally { PERF.audioMs += performance.now() - aT0; }
+      };
+      const audioProcess = (e) => {
         const input = e.inputBuffer.getChannelData(0);
 
         // 1. Stage 1: Fast Decibel / RMS Energy Gate

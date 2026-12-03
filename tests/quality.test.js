@@ -125,3 +125,24 @@ test("missing optional readings don't produce issues", () => {
   assert.equal(r.level, "good");
   assert.equal(r.meters.light, null);
 });
+
+test("CSV row logs where each frame's time goes (camera fps, loop rate, model costs)", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  const raw = {
+    ...good, mode: "gaze", camFps: 30, loopHz: 61, meshMs: 18.25, predictMs: 4.71,
+    gestureMsPerS: 120, audioMsPerS: 35, longTaskMsPerS: 0, maxGapMs: 212,
+  };
+  const cells = csvRow(raw, assessQuality(raw), new Date("2026-12-01T10:00:00Z")).split(",");
+  const get = (k) => cells[CSV_COLUMNS.indexOf(k)];
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.equal(get("cam_fps"), "30");
+  assert.equal(get("loop_hz"), "61");
+  assert.equal(get("mesh_ms"), "18.3");
+  assert.equal(get("predict_ms"), "4.7");
+  assert.equal(get("gesture_ms_per_s"), "120");
+  assert.equal(get("audio_ms_per_s"), "35");
+  assert.equal(get("longtask_ms_per_s"), "0");
+  assert.equal(get("max_gap_ms"), "212");
+  const blank = csvRow({ ...good }, assessQuality(good)).split(",");
+  assert.equal(blank[CSV_COLUMNS.indexOf("mesh_ms")], "", "not measured → empty, never 0");
+});

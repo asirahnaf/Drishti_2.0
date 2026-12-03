@@ -151,6 +151,8 @@
     "seq", "frame_ms", "raw_yaw", "raw_pitch", "raw_roll", "raw_scale",
     "baseline_yaw", "baseline_pitch", "baseline_roll", "baseline_scale", "baseline_source", "baseline_at",
     "iris_px", "video_w",
+    // where the tracker spends its time (see PERF in src/gaze/frame.js)
+    "cam_fps", "loop_hz", "mesh_ms", "predict_ms", "gesture_ms_per_s", "audio_ms_per_s", "longtask_ms_per_s", "max_gap_ms",
   ];
   const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
 
@@ -165,6 +167,8 @@
       num(raw.seq, 0), num(raw.frameMs, 1), num(raw.yaw, 4), num(raw.pitch, 4), num(raw.roll, 2), num(raw.scale, 4),
       num(b.yaw, 4), num(b.pitch, 4), num(b.roll, 2), num(b.scale, 4), raw.baselineSource || "", num(raw.baselineAt, 0),
       num(raw.irisPx, 1), num(raw.videoW, 0),
+      num(raw.camFps, 0), num(raw.loopHz, 0), num(raw.meshMs, 1), num(raw.predictMs, 1),
+      num(raw.gestureMsPerS, 0), num(raw.audioMsPerS, 0), num(raw.longTaskMsPerS, 0), num(raw.maxGapMs, 0),
     ];
     return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
   }

@@ -40,7 +40,12 @@
   const SETTLE_MS = 450; // dot appears → eye travels + settles before recording
   const STRICT_MS = 3000; // after this, a dot accepts any open-eyed frame (tremor, nystagmus)
   const VALIDATE_SETTLE_MS = 500;
+  // Each validation dot records for at least VALIDATE_COLLECT_MS, then keeps going
+  // until it has VALIDATE_TARGET_SAMPLES or reaches VALIDATE_MAX_COLLECT_MS. A slow
+  // camera therefore gets more time instead of producing a 4-sample "measurement".
   const VALIDATE_COLLECT_MS = 1000;
+  const VALIDATE_TARGET_SAMPLES = 15;
+  const VALIDATE_MAX_COLLECT_MS = 3000;
   const HEAD_VALIDATE_SETTLE_MS = 1200; // head mode: time to steer the pointer onto the dot
 
   const STORE_VERSION = 1;
@@ -52,24 +57,46 @@
   const GRADE_DEG = { good: 3, fair: 5 }; // typical webcam trackers: 3–5°
   const MIN_VALID_DOTS = 4; // fewer measured dots → "incomplete", never a grade
   const VALIDATION_JITTER = 0.03; // per-run random nudge of the outer validation dots
+  // Reliability (a grade needs enough evidence behind it):
+  const MIN_DOT_SAMPLES = 8; // a dot with fewer samples is not counted as reliable
+  // ± on the average wider than this, spanning two grade bands → "unreliable"
+  // (the bands are 2° apart, so a wider ± can make good and poor indistinguishable)
+  const MAX_UNCERTAINTY_DEG = 2;
 
   const round1 = (v) => Math.round(v * 10) / 10;
 
-  /** One validation dot: offset of the mean gaze from the target + jitter (RMS step). */
+  /**
+   * One validation dot: offset of the mean gaze from the target, jitter (RMS step),
+   * spread (sample SD of distances from the mean, 2-D), the standard error of the
+   * mean (spread / √n), and the rate samples arrived at (from their timestamps).
+   */
   function summarizeDot(samples, target) {
     const s = (samples || []).filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y));
     if (s.length < 3) return null;
-    const mx = s.reduce((a, p) => a + p.x, 0) / s.length;
-    const my = s.reduce((a, p) => a + p.y, 0) / s.length;
-    let sq = 0;
-    for (let i = 1; i < s.length; i++) sq += (s[i].x - s[i - 1].x) ** 2 + (s[i].y - s[i - 1].y) ** 2;
+    const n = s.length;
+    const mx = s.reduce((a, p) => a + p.x, 0) / n;
+    const my = s.reduce((a, p) => a + p.y, 0) / n;
+    let sq = 0, dev = 0;
+    for (let i = 1; i < n; i++) sq += (s[i].x - s[i - 1].x) ** 2 + (s[i].y - s[i - 1].y) ** 2;
+    for (const p of s) dev += (p.x - mx) ** 2 + (p.y - my) ** 2;
+    const spread = Math.sqrt(dev / (n - 1));
+    const t0 = s[0].t, t1 = s[n - 1].t;
     return {
-      n: s.length,
+      n,
       meanX: round1(mx),
       meanY: round1(my),
       accuracyPx: round1(Math.hypot(mx - target.x, my - target.y)),
-      precisionPx: round1(Math.sqrt(sq / (s.length - 1))),
+      precisionPx: round1(Math.sqrt(sq / (n - 1))),
+      spreadPx: round1(spread),
+      sePx: round1(round1(spread) / Math.sqrt(n)),
+      rateHz: Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 ? round1(((n - 1) * 1000) / (t1 - t0)) : null,
     };
+  }
+
+  /** Validation dot recording: is it done after `elapsedMs` with `n` samples? */
+  function collectDone(n, elapsedMs) {
+    if (elapsedMs < VALIDATE_COLLECT_MS) return false;
+    return n >= VALIDATE_TARGET_SAMPLES || elapsedMs >= VALIDATE_MAX_COLLECT_MS;
   }
 
   function pxToDeg(px, distanceCm = DEFAULT_DISTANCE_CM, pxPerCm = PX_PER_CM) {
@@ -106,10 +133,35 @@
       if (!d || pxToDeg(d.accuracyPx, dist) > GRADE_DEG.fair) badDots.push(i);
     });
     // Too few dots measured (face lost, looked away): no grade from what is left.
-    const grade = valid.length < Math.min(MIN_VALID_DOTS, dots.length) || accDeg == null ? "incomplete"
+    const incomplete = valid.length < Math.min(MIN_VALID_DOTS, dots.length) || accDeg == null;
+    const byDegrees = incomplete ? null
       : accDeg <= GRADE_DEG.good ? "good" : accDeg <= GRADE_DEG.fair ? "fair" : "poor";
+    // How sure is the average? ≈95 % half-width: 2 × SE of the mean over the dots
+    // (SE per dot = spread / √n). Only when every measured dot has its spread.
+    const haveSe = valid.length > 0 && valid.every((d) => Number.isFinite(d.sePx));
+    const unc = haveSe ? round1((2 * Math.sqrt(valid.reduce((a, d) => a + d.sePx * d.sePx, 0))) / valid.length) : null;
+    const uncDeg = unc == null ? null : round1(pxToDeg(unc, dist));
+    const reliableDots = valid.filter((d) => d.n >= MIN_DOT_SAMPLES).length;
+    const rates = valid.map((d) => d.rateHz).filter(Number.isFinite).sort((a, b) => a - b);
+    const sampleHz = rates.length
+      ? Math.round(rates.length % 2 ? rates[rates.length >> 1] : (rates[rates.length / 2 - 1] + rates[rates.length / 2]) / 2)
+      : null;
+    // Measured, but not enough evidence to grade: too few samples per dot, or a ±
+    // so wide that the true value could sit in a different grade band (e.g. 4.9 ± 4.9°
+    // could be good or poor). A clearly bad run (12 ± 4° is poor either way) keeps its grade.
+    const band = (deg) => (deg <= GRADE_DEG.good ? "good" : deg <= GRADE_DEG.fair ? "fair" : "poor");
+    const tooWide = uncDeg != null && uncDeg > MAX_UNCERTAINTY_DEG
+      && band(Math.max(0, accDeg - uncDeg)) !== band(accDeg + uncDeg);
+    const unreliable = !incomplete && (reliableDots < Math.min(MIN_VALID_DOTS, dots.length) || tooWide);
+    const grade = incomplete ? "incomplete" : unreliable ? "unreliable" : byDegrees;
     return {
       grade,
+      indicativeGrade: byDegrees, // what the average alone would say (the card explains why it is not the grade)
+      uncertaintyPx: unc,
+      uncertaintyDeg: uncDeg,
+      reliableDots,
+      minDotN: valid.length ? Math.min(...valid.map((d) => d.n)) : 0,
+      sampleHz,
       measured: valid.length,
       total: dots.length,
       accuracyPx: acc == null ? null : round1(acc),
@@ -183,6 +235,7 @@
     "grade", "dots_measured", "accuracy_px", "precision_px", "accuracy_deg", "precision_deg",
     "distance_cm", "distance_source", "px_per_cm", "bad_dots", "redone", "recenter_dx", "recenter_dy",
     ...DOT_COLS("px"), ...DOT_COLS("n"),
+    "uncertainty_px", "uncertainty_deg", "reliable_dots", "sample_hz",
   ];
   function validationCsvHeader() {
     return VALIDATION_CSV_COLUMNS.join(",");
@@ -203,6 +256,7 @@
       Number.isFinite(recenter?.dx) ? Math.round(recenter.dx * 10) / 10 : 0,
       Number.isFinite(recenter?.dy) ? Math.round(recenter.dy * 10) / 10 : 0,
       ...per.map((d) => v(d?.accuracyPx)), ...per.map((d) => (d ? d.n : 0)),
+      v(rep.uncertaintyPx), v(rep.uncertaintyDeg), v(rep.reliableDots), v(rep.sampleHz),
     ].join(",");
   }
 
@@ -225,8 +279,9 @@
   const api = {
     CALIB_POINTS, VALIDATION_POINTS, DATA_WINDOW, SAMPLES_PER_POINT, MAX_REDO_POINTS,
     SETTLE_MS, STRICT_MS, VALIDATE_SETTLE_MS, VALIDATE_COLLECT_MS, HEAD_VALIDATE_SETTLE_MS,
+    VALIDATE_TARGET_SAMPLES, VALIDATE_MAX_COLLECT_MS, MIN_DOT_SAMPLES, MAX_UNCERTAINTY_DEG,
     STORE_VERSION, MAX_AGE_MS, PX_PER_CM, DEFAULT_DISTANCE_CM, GRADE_DEG, MIN_VALID_DOTS, VALIDATION_JITTER,
-    summarizeDot, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
+    summarizeDot, collectDone, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
     poseMoved, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
   };
   NS.calibration = api;
