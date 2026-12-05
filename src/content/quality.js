@@ -153,6 +153,10 @@
     "iris_px", "video_w",
     // where the tracker spends its time (see PERF in src/gaze/frame.js)
     "cam_fps", "loop_hz", "mesh_ms", "predict_ms", "gesture_ms_per_s", "audio_ms_per_s", "longtask_ms_per_s", "max_gap_ms",
+    // HUD part 2: offset applied to the gaze (recenter / touch-up), which setup the
+    // figures belong to, the last measured error, recent click errors, bubble size
+    "offset_dx", "offset_dy", "model_epoch", "measured_px", "measured_source",
+    "click_n", "click_err_px", "click_shift_dx", "click_shift_dy", "bubble_px",
   ];
   const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
 
@@ -169,6 +173,8 @@
       num(raw.irisPx, 1), num(raw.videoW, 0),
       num(raw.camFps, 0), num(raw.loopHz, 0), num(raw.meshMs, 1), num(raw.predictMs, 1),
       num(raw.gestureMsPerS, 0), num(raw.audioMsPerS, 0), num(raw.longTaskMsPerS, 0), num(raw.maxGapMs, 0),
+      num(raw.offsetDx, 1), num(raw.offsetDy, 1), num(raw.modelEpoch, 0), num(raw.measuredPx, 1), raw.measuredSource || "",
+      num(raw.clickN, 0), num(raw.clickErrPx, 1), num(raw.clickShiftDx, 1), num(raw.clickShiftDy, 1), num(raw.bubblePx, 0),
     ];
     return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
   }

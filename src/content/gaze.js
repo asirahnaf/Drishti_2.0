@@ -160,6 +160,12 @@
       this._calibSession = null;
       this._onCalibProgress = null;
       this._onValidateSample = null;
+      // HUD part 2: bumped whenever the gaze model or its offset changes (calibration,
+      // touch-up, recenter, restore, mode switch). Click errors and accuracy figures
+      // from an older epoch describe a pointer that no longer exists.
+      this.modelEpoch = 0;
+      this.lastAccuracy = null; // {px, source, epoch}: last measured error of THIS setup
+      this._resultKey = null;   // key that closed the last result card
       this.onGesture = onGesture || (() => {});
       this.onCalibComplete = onCalibComplete || (() => {});
       this.onAudioState = onAudioState || (() => {});
@@ -477,12 +483,23 @@
      */
     _useRestored(r, ms) {
       this.calibSource = { kind: "restored", id: r.savedAt, ageMin: r.ageMin };
+      this.modelEpoch++;
+      const o = r.offset;
+      if (o && Number.isFinite(o.dx) && Number.isFinite(o.dy)) { // a touch-up made for it
+        this.recenterOffsetX = o.dx;
+        this.recenterOffsetY = o.dy;
+      }
+      const vr = r.validation;
+      const vPx = vr && vr.grade !== "incomplete" && Number.isFinite(vr.accuracyPx) ? vr.accuracyPx + (vr.uncertaintyPx || 0) : null;
+      const px = o && Number.isFinite(o.afterPx) ? o.afterPx : vPx;
+      this.lastAccuracy = px != null ? { px, source: o ? "touchup" : "restored", epoch: this.modelEpoch } : null;
       const made = Number.isFinite(r.savedAt)
         ? new Date(r.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "earlier";
       const v = r.validation;
       const pm = v?.uncertaintyDeg != null ? ` ± ${v.uncertaintyDeg}` : "";
       const then = v?.accuracyDeg != null && v.grade !== "incomplete" ? `, ≈${v.accuracyDeg}${pm}° when made` : "";
-      this.toast(`👁️ Reusing your calibration made ${made} (${r.ageMin} min ago${then}). Say "check accuracy" to measure it now, or "calibrate" to redo`, ms);
+      const tu = o ? " + its touch-up" : "";
+      this.toast(`👁️ Reusing your calibration made ${made}${tu} (${r.ageMin} min ago${then}). Say "check accuracy" to measure it now, or "calibrate" to redo`, ms);
       this.onRestored(r);
     }
 
@@ -524,6 +541,7 @@
       // rather than let it finish with mixed samples and the wrong label.
       if (this._calibSession && next !== this.trackingMode) {
         const wasCalibrating = this._calibSession.kind === "calibrate";
+        const what = wasCalibrating ? "Calibration" : this._calibSession.kind === "touchup" ? "Touch-up" : "Accuracy check";
         this._calibSession = null;
         this._post("calibPointStop");
         if (wasCalibrating) {
@@ -532,9 +550,11 @@
           this.calibSource = null; // calibStart wiped the old model; this one is unfinished
         }
         this._removeOverlay();
-        this.toast(wasCalibrating ? "Calibration stopped — mode changed" : "Accuracy check stopped — mode changed", 3000);
+        this.toast(`${what} stopped — mode changed`, 3000);
       }
       this.trackingMode = next;
+      this.modelEpoch++;
+      this.lastAccuracy = null;
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
       this._post("setTrackingMode", { mode: this.trackingMode });
@@ -553,6 +573,8 @@
     /** Re-anchor tracking to the user's current posture (Opentrack zero). */
     recenter() {
       this._post("recenter");
+      this.modelEpoch++; // the pointer moved: earlier error figures no longer apply
+      this.lastAccuracy = null;
       if (this.trackingMode === "head") {
         // The frame re-anchors the neutral pose, which already centres the pointer;
         // an extra offset here would correct twice.
@@ -680,6 +702,7 @@
       const onKeyDown = (e) => {
         if (this._resultShowing && (e.code === "Space" || e.key === "Escape")) {
           e.preventDefault();
+          this._resultKey = e.key === "Escape" ? "Escape" : "Space";
           this._calibWake?.(); // close the results card early
           return;
         }
@@ -742,9 +765,8 @@
      * recomputed from the log (tools/recompute-accuracy.js).
      * @returns {{rep:object, raw:object[], plan:object[], runId:string, viewport:{w:number,h:number}}}
      */
-    async _runValidation(session, ui, { showCursor }) {
+    async _runValidation(session, ui, { showCursor, plan = CAL.validationPlan(), label = "Accuracy check" }) {
       const settleMs = showCursor ? CAL.HEAD_VALIDATE_SETTLE_MS : CAL.VALIDATE_SETTLE_MS;
-      const plan = CAL.validationPlan();
       const W = window.innerWidth, H = window.innerHeight;
       const t0 = performance.now();
       const dots = [], raw = [];
@@ -755,8 +777,8 @@
         ui.mode("moving validate");
         ui.moveTo(x, y);
         ui.help.textContent = showCursor
-          ? `Accuracy check ${i + 1} of ${plan.length} — steer the pointer onto the dot and hold`
-          : `Accuracy check ${i + 1} of ${plan.length} — just look at the dot`;
+          ? `${label} ${i + 1} of ${plan.length} — steer the pointer onto the dot and hold`
+          : `${label} ${i + 1} of ${plan.length} — just look at the dot`;
         let samples = null;
         this._onValidateSample = (sx, sy, seq) => {
           if (showCursor) {
@@ -801,6 +823,11 @@
 
     _emitValidation(v, info) {
       const recenter = { dx: this.recenterOffsetX, dy: this.recenterOffsetY }; // applied to live samples
+      const r = v.rep;
+      if (info.mode === "gaze" && r.grade !== "incomplete" && Number.isFinite(r.accuracyPx)) {
+        // Mean error + its ± : the circle the true gaze point is likely inside.
+        this.lastAccuracy = { px: r.accuracyPx + (r.uncertaintyPx || 0), source: info.kind, epoch: this.modelEpoch };
+      }
       this.onValidation(v.rep, { ...info, recenter, runId: v.runId, raw: v.raw, viewport: v.viewport });
     }
 
@@ -920,6 +947,8 @@
       this.recenterOffsetY = 0;
       const fresh = { kind: "fresh", id: calibId, ageMin: 0 };
       this.calibSource = null; // the old model is wiped by calibStart
+      this.modelEpoch++;
+      this.lastAccuracy = null;
       this._isCalibrating = true;
       this._post("preview", { on: true });
       this._post("calibStart");
@@ -1000,14 +1029,124 @@
       }
     }
 
+    /**
+     * Voice "touch up" (HUD part 2): 3 dots measure the drift since calibrating. A
+     * shift-shaped error is corrected by an offset (no retraining); anything else
+     * falls back to the full 9-dot calibration. The card's "after" figure is a
+     * leave-one-out estimate (see drift.js), never the dots grading themselves.
+     * @returns {Promise<object|null>} the touchUpPlan() result, or null if cancelled
+     */
+    async touchUp() {
+      const D = NS.drift;
+      if (!CAL || !D) return null;
+      if (this.trackingMode === "head") {
+        this.toast(`Head mode needs no touch-up. Say "recenter" while looking straight ahead`, 4000);
+        return null;
+      }
+      if (this._enabling) await this._enabling;
+      if (!this.running) {
+        this.toast("Turn on Gaze first, then say “touch up”", 3500);
+        return null;
+      }
+      if (this._isCalibrating) return null;
+      const calibSource = this._currentCalibSource();
+      const ui = this._buildOverlay(); // first: it resets the calibration state
+      const session = (this._calibSession = { kind: "touchup" });
+      this._isCalibrating = true;
+      this._resultKey = null;
+      this._bindCalibKeys(() => this._cancelCalibration({ keepTracking: true }));
+      try {
+        await this._wait(session, 300);
+        const v = await this._runValidation(session, ui, {
+          showCursor: false, plan: D.TOUCHUP_POINTS.map((p) => ({ ...p })), label: "Touch-up",
+        });
+        const distanceCm = v.rep.distanceSource === "iris" ? v.rep.distanceCm : null;
+        const plan = D.touchUpPlan(v.raw.map((d) => ({ target: d.target, stat: CAL.summarizeDot(d.samples, d.target) })), { distanceCm });
+        const before = { dx: this.recenterOffsetX, dy: this.recenterOffsetY };
+        if (plan.status === "apply") {
+          this.recenterOffsetX += plan.shift.dx;
+          this.recenterOffsetY += plan.shift.dy;
+          this.modelEpoch++;
+          this.lastAccuracy = { px: plan.afterPx, source: "touchup", epoch: this.modelEpoch };
+          if (calibSource.kind === "fresh" || calibSource.kind === "restored") {
+            this._post("calibOffset", { dx: this.recenterOffsetX, dy: this.recenterOffsetY, id: calibSource.id, afterPx: plan.afterPx });
+          }
+        }
+        console.log(`[Drishti] touch-up ${v.runId}: ${plan.status} (${plan.reason}), error ${plan.beforePx} px → ${plan.afterPx} px held-out, shift (${plan.shift?.dx}, ${plan.shift?.dy}) ± ${plan.shiftSePx} px, offset before (${before.dx}, ${before.dy})`, plan);
+        this._showTouchUp(ui, v, plan, calibSource);
+        await this._wait(session, plan.status === "recalibrate" ? 4000 : RESULT_MS);
+        this._calibSession = null;
+        this._isCalibrating = false;
+        this._removeOverlay();
+        if (plan.status === "recalibrate") {
+          if (this._resultKey === "Escape") {
+            this.toast("Touch-up couldn't fix it — say “calibrate” when ready", 4000);
+          } else {
+            await this.calibrate();
+          }
+        }
+        return plan;
+      } catch (err) {
+        if (err !== CALIB_CANCELLED) {
+          console.error("[Drishti] touch-up failed:", err);
+          this._cancelCalibration({ keepTracking: true });
+        }
+        return null;
+      }
+    }
+
+    _showTouchUp(ui, v, plan, calibSource) {
+      const D = NS.drift;
+      const fmt = (px, deg) => (px == null ? "?" : `${px} px (≈ ${deg ?? "?"}°)`);
+      const title = {
+        apply: "✅ Drift corrected",
+        "no-change": "👍 No drift to correct",
+        recalibrate: "🔁 A touch-up can't fix this",
+        incomplete: "⚪ Touch-up incomplete",
+      }[plan.status];
+      ui.dot.style.display = "none";
+      ui.help.textContent = "";
+      ui.card.style.display = "block";
+      ui.card.replaceChildren();
+      const add = (cls, text) => {
+        const el = document.createElement("div");
+        el.className = cls;
+        el.textContent = text;
+        ui.card.appendChild(el);
+      };
+      add("title", title);
+      if (plan.status === "apply") {
+        add("big", `${fmt(plan.beforePx, plan.beforeDeg)} → about ${fmt(plan.afterPx, plan.afterDeg)} off target`);
+        add("small", `The pointer was landing ${D.directionArrow(plan.shift.dx, plan.shift.dy)} of where you looked, by ${plan.shiftPx} ± ${Math.round(2 * plan.shiftSePx)} px. It is now shifted back.`);
+      } else if (plan.status === "no-change") {
+        add("big", `${fmt(plan.beforePx, plan.beforeDeg)} off target, with no clear shift`);
+        add("small", "Nothing changed. Say “check accuracy” for a full measurement.");
+      } else if (plan.status === "recalibrate") {
+        add("big", plan.beforePx != null ? `${fmt(plan.beforePx, plan.beforeDeg)} off target` : "");
+        add("small", plan.reason === "too-far-off"
+          ? "Too far off for a shift to fix. Starting the full calibration… (Esc: not now)"
+          : "The dots are off in different directions, so a shift won't help. Starting the full calibration… (Esc: not now)");
+      } else {
+        add("small", `Too few gaze samples on a dot (fewest: ${plan.minDotN}; needs ${CAL.MIN_DOT_SAMPLES}). Nothing changed — check the camera can see you, then try again.`);
+      }
+      if (plan.status !== "incomplete") ui.card.appendChild(this._resultPlot({ ...v, rep: { ...v.rep, badDots: [] } }));
+      const nSamples = v.raw.reduce((a, d) => a + d.samples.length, 0);
+      add("small", `${nSamples} live gaze samples on 3 dots (fewest on one dot: ${plan.minDotN})`);
+      if (calibSource?.kind === "restored" || calibSource?.kind === "fresh") add("small", `Touch-up on the calibration made ${new Date(calibSource.id).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+      add("fine", `“After” is held-out: each dot is corrected with the shift measured on the other two. ± is ≈95 %. Run ${v.runId}.`);
+      add("fine", "Space or Esc: close");
+      this._resultShowing = true;
+    }
+
     /** Esc during calibration: stop. A half-trained model is useless, so gaze turns off. */
     _cancelCalibration({ keepTracking = false } = {}) {
       if (!this._calibSession) return;
+      const kind = this._calibSession.kind;
       this._calibSession = null; // pending waits reject with CALIB_CANCELLED
       this._post("calibPointStop");
       this._removeOverlay();
       if (keepTracking) {
-        this.toast("Accuracy check cancelled", 2000);
+        this.toast(kind === "touchup" ? "Touch-up cancelled — nothing changed" : "Accuracy check cancelled", 2000);
         return;
       }
       this._post("calibEnd");

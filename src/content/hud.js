@@ -70,6 +70,9 @@
     .info { font-size: 11px; color: #9aa0a6; margin-top: -3px; white-space: nowrap; }
     .info b { font-weight: 600; } .info .warn { color: #f5b041; } .info .bad { color: #ff6b6b; }
     .ref { font-size: 10.5px; color: #80868b; margin-top: 6px; }
+    .meas { font-size: 11px; color: #9aa0a6; margin-top: 8px; line-height: 1.4; }
+    .meas:empty { display: none; }
+    .meas .warn { color: #f5b041; }
     .zoom { font: 600 20px/1 system-ui, sans-serif; letter-spacing: .5px; }
     .zoom small { font-size: 11px; font-weight: 500; color: #9aa0a6; margin-left: 4px; }
     .bar { font-size: 11px; color: #9aa0a6; }
@@ -116,6 +119,7 @@
                 <div class="bar steady"><span>Steadiness</span><div class="track"><div class="fill"></div></div></div>
               </div>
             </div>
+            <div class="meas" title="Errors MEASURED against known targets: the last accuracy check or touch-up, and where you recently clicked. Not a live accuracy reading."></div>
             <div class="ref" title="What 'turned', 'closer' and 'further' are measured against">reference: not set yet</div>
           </div>
         </div>`;
@@ -123,7 +127,7 @@
       this.el = {
         hud: $(".hud"), dot: $(".dot"), shape: $(".head .shape"), label: $(".head .label"),
         pin: $(".pin"), tip: $(".tip"), target: $(".target"), you: $(".you"), horizon: $(".horizon"),
-        zoom: $(".zoom"), info: $(".info"), light: $(".bar.light"), steady: $(".bar.steady"), ref: $(".ref"),
+        zoom: $(".zoom"), info: $(".info"), light: $(".bar.light"), steady: $(".bar.steady"), ref: $(".ref"), meas: $(".meas"),
       };
       this.el.pin.addEventListener("click", () => this.setPinned(!this.pinned));
       this.pinned = false;
@@ -257,6 +261,29 @@
 
       this._bar(this.el.light, q.meters.light, q.issues.find((i) => i.code === "dark" || i.code === "bright"));
       this._bar(this.el.steady, q.meters.steady, q.issues.find((i) => i.code === "jitter"));
+    }
+
+    /**
+     * HUD part 2: measured error figures (never a live accuracy claim).
+     * @param {{measured?:{px:number, source:string}|null, clicks?:object|null, arrow?:string, mode?:string}} m
+     *   clicks = drift.ClickDrift#summary()
+     */
+    setMeasured({ measured = null, clicks = null, arrow = "", mode = "gaze" } = {}) {
+      const node = this.el.meas;
+      if (mode !== "gaze") { if (this._measHtml) node.textContent = this._measHtml = ""; return; }
+      const SRC = { check: "accuracy check", calibration: "calibration check", touchup: "touch-up", restored: "when calibrated" };
+      const lines = [];
+      lines.push(measured
+        ? `Measured error: ≈${Math.round(measured.px)} px (${SRC[measured.source] || measured.source})`
+        : `Measured error: not since the last change — say “check accuracy”`);
+      if (clicks) {
+        const from = [clicks.mouse ? `${clicks.mouse} clicks` : "", clicks.dwell ? `${clicks.dwell} dwells` : ""].filter(Boolean).join(" + ");
+        const dir = clicks.consistent && arrow ? `, mostly ${arrow}` : "";
+        const tip = clicks.suggest ? ` — say “touch up”` : "";
+        lines.push(`<span class="${clicks.suggest ? "warn" : ""}">Recent clicks: ≈${Math.round(clicks.errPx)} px off${dir} (${from})${tip}</span>`);
+      }
+      const html = lines.join("<br>");
+      if (this._measHtml !== html) node.innerHTML = this._measHtml = html; // no live-region spam
     }
 
     _bar(node, value, issue) {

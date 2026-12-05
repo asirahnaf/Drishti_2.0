@@ -666,10 +666,27 @@
       resetSteadiness();
       console.info(`[Drishti/frame] Calibration restored (${saved.samples.length} samples, ${chk.ageMin} min old)`);
       if (gestureRecognizer) startGestureLoop(); // otherwise only a calibration end starts them
-      reply({ ok: true, ageMin: chk.ageMin, savedAt: saved.savedAt, validation: saved.validation || null });
+      // A touch-up correction made for this calibration (same zoom rescale as the dots).
+      const o = saved.offset;
+      const offset = o && Number.isFinite(o.dx) && Number.isFinite(o.dy)
+        ? { dx: o.dx * chk.scale, dy: o.dy * chk.scale, at: o.at ?? null, afterPx: o.afterPx ?? null } : null;
+      reply({ ok: true, ageMin: chk.ageMin, savedAt: saved.savedAt, validation: saved.validation || null, offset });
     } catch (err) {
       console.warn("[Drishti/frame] Could not restore calibration:", err?.message || err);
       reply({ ok: false, reason: "error" });
+    }
+  }
+
+  /** Quick touch-up: remember its correction with the saved calibration it was made for. */
+  async function saveCalibOffset(dx, dy, id, afterPx) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    try {
+      const saved = await kv("get", KV_GAZE);
+      if (!saved || saved.savedAt !== id) return; // a different (or no) saved calibration
+      saved.offset = { dx, dy, at: Date.now(), afterPx: Number.isFinite(afterPx) ? afterPx : null };
+      await kv("put", KV_GAZE, saved);
+    } catch (err) {
+      console.warn("[Drishti/frame] Could not save touch-up:", err?.message || err);
     }
   }
 
@@ -1398,6 +1415,7 @@
       case "calibRestore":  restoreCalibration(d.reqId); break;
       case "calibPeek":     peekCalibration(d.reqId); break;
       case "calibForget":   forgetCalibration(); break;
+      case "calibOffset":   saveCalibOffset(d.dx, d.dy, d.id, d.afterPx); break;
       case "startGestures": startGestureLoop(); break;
       case "stopGestures":  stopGestureLoop(); break;
       case "startAudio":    startAudioProcessor(); break;

@@ -213,6 +213,10 @@
     if (/^(?:re ?calibrate|calibrate(?: again| (?:gaze|eyes?|tracking|tracker))?|(?:start|run|redo|restart)(?: the)? calibration|calibration)$/.test(text)) {
       return { action: "calibrate" };
     }
+    // Quick 3-dot drift correction (HUD part 2); the full 9 dots stay "calibrate".
+    if (/^(?:touch ?up(?: calibration| gaze| tracking)?|quick (?:calibrate|calibration|fix)|(?:fix|correct) (?:the )?drift)$/.test(text)) {
+      return { action: "touch-up" };
+    }
     if (/^(?:check|test|measure)(?: my| the)?(?: tracking| gaze| eye)? accuracy$/.test(text)) {
       return { action: "validate" };
     }

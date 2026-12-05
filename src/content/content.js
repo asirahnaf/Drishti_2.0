@@ -550,6 +550,10 @@
           saves.push(saveCsv(`drishti-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
           saves.push(saveCsv(`drishti-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
         }
+        // Click/dwell errors behind the HUD's "recent clicks" figure (HUD part 2).
+        const cRows = window.Drishti?.clickLog || [];
+        const drift = window.Drishti?.drift;
+        if (cRows.length && drift) saves.push(saveCsv(`drishti-clicks-${stamp}.csv`, [drift.CLICK_CSV_COLUMNS.join(","), ...cRows]));
         Promise.all(saves)
           .then((res) => {
             const bad = res.find((r) => !r?.ok);
@@ -575,6 +579,12 @@
           break;
         }
         g.validate();
+        break;
+      }
+      case "touch-up": {
+        const g = window.__drishti?.gaze;
+        if (!g) break;
+        g.touchUp();
         break;
       }
       case "calib-forget":
@@ -634,13 +644,17 @@
     }
 
     let sidebar, dwell;
+    let noteDwell = () => {}; // set once gaze exists (click-based drift, HUD part 2)
     try {
       sidebar = new Sidebar(host);
       dwell = new DwellEngine({
         dwellMs: settings.dwellMs,
         cooldownMs: settings.cooldownMs,
         onState: (info) => sidebar.renderDwell(info),
-        onFire: makeFireHandler(sidebar),
+        onFire: (() => {
+          const fire = makeFireHandler(sidebar);
+          return (zone) => { noteDwell(zone); fire(zone); };
+        })(),
       });
       dwell.setZones(sidebar.getZones());
       dwell.start();
@@ -691,11 +705,58 @@
     window.Drishti.validationSamples = validationSamples;
     let resumeCheck = null; // posture check after a saved calibration is reused
 
+    // HUD part 2 — click-based drift. When the user clicks with the mouse, or a gaze
+    // dwell fires a button, they were looking at it: gaze just before vs the target is
+    // an error sample with no extra task. Figures from before a calibration, touch-up,
+    // recenter or mode switch are dropped (gaze.modelEpoch changes).
+    const DR = window.Drishti?.drift;
+    const gazeBuf = []; // recent gaze points {x, y, t}, eye-gaze mode only
+    const clickDrift = DR ? new DR.ClickDrift() : null;
+    const clickLog = [];
+    window.Drishti.clickLog = clickLog;
+    let driftEpoch = -1;
+    let lastDriftToast = 0;
+    const CLICK_TARGETS = "a[href], button, input, select, textarea, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [onclick]";
+    const syncDriftEpoch = () => {
+      if (gaze && gaze.modelEpoch !== driftEpoch) {
+        driftEpoch = gaze.modelEpoch;
+        clickDrift?.clear();
+        gazeBuf.length = 0;
+      }
+    };
+    const noteClick = (target, source) => {
+      if (!clickDrift || !gaze?.running || gaze.trackingMode !== "gaze" || gaze._isCalibrating) return;
+      syncDriftEpoch();
+      const g = DR.gazeBefore(gazeBuf, performance.now());
+      if (!g || !clickDrift.add(g, target, source)) return;
+      clickLog.push(DR.clickCsvRow({ gaze: g, target, source, epoch: gaze.modelEpoch, offset: { dx: gaze.recenterOffsetX, dy: gaze.recenterOffsetY } }));
+      if (clickLog.length > 2000) clickLog.shift();
+    };
+    noteDwell = (zone) => {
+      if (dwell?.source !== "gaze") return;
+      const r0 = zone.getRect?.();
+      const r = r0?.rawRect || r0;
+      if (!r) return;
+      noteClick({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: r.right - r.left, h: r.bottom - r.top }, "dwell");
+    };
+    document.addEventListener("click", (e) => {
+      if (!e.isTrusted || e.button !== 0 || !Number.isFinite(e.clientX)) return;
+      const el = e.target?.closest?.(CLICK_TARGETS); // small, definite targets only
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      noteClick({ x: e.clientX, y: e.clientY, w: r.width, h: r.height }, "mouse");
+    }, { capture: true, passive: true });
+
     const { GazeController } = window.Drishti || {};
     if (GazeController) {
       gaze = new GazeController({
         trackingMode: settings.trackingMode || "gaze",
         onGaze: (x, y, mode) => {
+          if (DR && mode !== "head") {
+            const t = performance.now();
+            gazeBuf.push({ x, y, t });
+            DR.trimGazeBuffer(gazeBuf, t);
+          }
           if (Date.now() - lastMouseMoveTime > 1500) {
             const curX = Math.max(0, Math.min(window.innerWidth, x));
             const curY = Math.max(0, Math.min(window.innerHeight, y));
@@ -815,6 +876,25 @@
           if (!assessQuality) return;
           const q = assessQuality(raw);
           hud?.update(q, raw);
+          // HUD part 2: what has been MEASURED for this setup (never a live accuracy claim).
+          syncDriftEpoch();
+          const eyeMode = gaze.trackingMode === "gaze";
+          const clicks = eyeMode ? clickDrift?.summary({ distanceCm: raw.distanceCm }) : null;
+          const la = gaze.lastAccuracy;
+          const measured = eyeMode && la && la.epoch === gaze.modelEpoch ? la : null;
+          const bubble = eyeMode && DR ? DR.bubbleRadius({ validatedPx: measured?.px, clickPx: clicks?.errPx }) : null;
+          sidebar.setBubble(bubble);
+          const arrow = clicks && DR ? DR.directionArrow(clicks.shift.dx, clicks.shift.dy) : "";
+          hud?.setMeasured({ measured, clicks, arrow, mode: gaze.trackingMode });
+          if (clicks?.suggest && !raw.calibrating && Date.now() - lastDriftToast > 5 * 60 * 1000) {
+            lastDriftToast = Date.now();
+            sidebar.toast(`Your gaze seems to land ${arrow} of where you click (≈${Math.round(clicks.shiftPx)} px). Say “touch up” to correct it`, 6000);
+          }
+          raw = {
+            ...raw, offsetDx: gaze.recenterOffsetX, offsetDy: gaze.recenterOffsetY, modelEpoch: gaze.modelEpoch,
+            measuredPx: measured?.px, measuredSource: measured?.source, clickN: clicks?.n,
+            clickErrPx: clicks?.errPx, clickShiftDx: clicks?.shift.dx, clickShiftDy: clicks?.shift.dy, bubblePx: bubble,
+          };
           if (resumeCheck && raw.faceFound && raw.baseline) {
             resumeCheck.n++;
             if (window.Drishti?.calibration?.poseMoved(q)) resumeCheck.moved++;
