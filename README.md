@@ -21,7 +21,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Share · Audio · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Audio · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -30,7 +30,6 @@ flowchart TD
     subgraph Actions ["Action Handlers & Outputs"]
         ScrollUp["Scroll Up (▲)"]
         ScrollDown["Scroll Down (▼)"]
-        Share["Copy / Share Link (↗)"]
         Read["Read Aloud TTS (🔊)"]
         Like["Like Current Item (voice)"]
         Screenshot["Screenshot Download (voice)"]
@@ -56,7 +55,6 @@ flowchart TD
     Dwell --> Sidebar
     Sidebar --> ScrollUp
     Sidebar --> ScrollDown
-    Sidebar --> Share
     Sidebar --> Read
     Sidebar -->|"Quick Talk"| AAC
 
@@ -65,7 +63,7 @@ flowchart TD
     Dictation --> SendPost
 
     classDef done fill:#1f7a3d,stroke:#2ecc71,color:#ffffff;
-    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Share,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
+    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
 ```
 
 ---
@@ -137,14 +135,14 @@ flowchart TD
   - Features a **1.5-second SVG Circular Dwell Ring** on `[Confirm & Send]`.
   - Fixating gaze or hovering on the button fills the green dwell progress ring before submitting the form or pressing `Enter`, protecting motor-impaired users from premature accidental sends.
 
-### 6. Streamlined 4-Button Sidebar ([`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
+### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles.
-- 4 primary utility targets (~200px tall each, occupying 25% of screen height):
+- 3 primary utility targets (each occupying a third of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
-  - **`Share` (↗):** Copies current link to clipboard with native share sheet fallback.
   - **`Audio` (🔊):** DOM-independent text-to-speech read-aloud via Web Speech API. Click again to stop.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+- Copying or sharing the page link is available by voice (*"share"* / *"copy link"*).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
 ### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
@@ -201,7 +199,7 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** (or press `C`) to calibrate, then glance at the right 35% of the screen to dwell-activate `Up`, `Share`, `Audio`, or `Down`.
+2. **Gaze Control:** Click **"Gaze off"** (or press `C`) to calibrate, then glance at the right 35% of the screen to dwell-activate `Up`, `Audio`, or `Down`.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like:
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.

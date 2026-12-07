@@ -9,10 +9,9 @@
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
 
-  // 4 large essential targets: Up, Share, Audio, Down. Each takes 25% of sidebar height.
+  // 3 large essential targets: Up, Audio, Down. Each takes a third of the sidebar height.
   const BUTTONS = [
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
-    { id: "share", label: "Share", glyph: "↗", hint: "Share / copy link" },
     { id: "audio", label: "Audio", glyph: "🔊", hint: "Read aloud / talk" },
     { id: "down", label: "Down", glyph: "▼", hint: "Scroll down" },
   ];

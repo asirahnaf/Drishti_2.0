@@ -106,7 +106,7 @@
     sidebar.toast("Reading aloud… (Audio again to stop)");
   }
 
-  // Share/copy the current page link (§4 Share). DOM-independent: navigator.share
+  // Share/copy the current page link (voice "share" / "copy link"). DOM-independent: navigator.share
   // where available (mobile/secure contexts), else clipboard, else a prompt.
   async function shareLink(sidebar) {
     const url = location.href;
@@ -181,7 +181,7 @@
     }
   }
 
-  // Step 2+: what happens when a zone fires. DOM-independent actions (scroll, share,
+  // Step 2+: what happens when a zone fires. DOM-independent actions (scroll,
   // read-aloud) are wired now — they need no site markup so they never break (§4, §8).
   // Site-specific actions (like/comment/react) arrive with the APIs in Step 6.
   function makeFireHandler(sidebar) {
@@ -200,9 +200,6 @@
           break;
         case "down":
           window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
-          break;
-        case "share":
-          shareLink(sidebar);
           break;
         case "audio":
           readAloud(sidebar);
