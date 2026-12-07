@@ -21,7 +21,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Audio · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Quick Talk · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -51,12 +51,12 @@ flowchart TD
     Voice -->|"Show links / hints"| Hints
     Voice -->|"Click [number]"| ClickHint
     Voice -->|"Dictate text"| Dictation
+    Voice -->|"Read aloud / Stop reading"| Read
 
     Dwell --> Sidebar
     Sidebar --> ScrollUp
     Sidebar --> ScrollDown
-    Sidebar --> Read
-    Sidebar -->|"Quick Talk"| AAC
+    Sidebar -->|"Quick Talk (dwell)"| AAC
 
     AAC --> SpeakAAC
     Hints --> ClickHint
@@ -114,7 +114,7 @@ flowchart TD
 
 ### 4. AAC Quick-Reply Speech Dock ([`aac.js`](file:///I:/Drishti%202.0/src/content/aac.js), [`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
 - **Immediate Communication for Non-Verbal Users:**
-  - Dwell on the sidebar **`Quick Talk`** tile or press `Alt + A` to toggle an Augmentative and Alternative Communication (AAC) speech drawer.
+  - Dwell on the big sidebar **`Quick Talk`** button, press `Alt + A`, or say *"Quick talk"* to open an Augmentative and Alternative Communication (AAC) speech drawer.
   - Provides 6 ultra-large, high-contrast dwellable phrase buttons:
     - **`Yes` (✅)**
     - **`No` (❌)**
@@ -138,12 +138,13 @@ flowchart TD
 ### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles.
-- Larger header controls: the **Eye Gaze ↔ Head Motion** switcher (38 px) and **Quick Talk** (40 px) sit under the toggles; the utility buttons below share the remaining height. These header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets.
+- Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
 - 3 primary utility targets (each occupying a third of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
-  - **`Audio` (🔊):** DOM-independent text-to-speech read-aloud via Web Speech API. Click again to stop.
+  - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
 - Copying or sharing the page link is available by voice (*"share"* / *"copy link"*).
+- Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
 ### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
@@ -205,12 +206,12 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** (or press `C`) to calibrate, then glance at the right 35% of the screen to dwell-activate `Up`, `Audio`, or `Down`.
+2. **Gaze Control:** Click **"Gaze off"** (or press `C`) to calibrate, then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like:
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
-4. **AAC Quick Talk:** Click **"Quick Talk"**, press `Alt + A`, or say *"Quick talk"* to open the phrase drawer and dwell on any phrase to speak it aloud.
+4. **AAC Quick Talk:** Dwell on the big **"Quick Talk"** button (gaze or mouse pointer), press `Alt + A`, or say *"Quick talk"* to open the phrase drawer and dwell on any phrase to speak it aloud.
 
 ---
 

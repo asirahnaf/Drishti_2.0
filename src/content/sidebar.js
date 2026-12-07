@@ -9,10 +9,11 @@
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
 
-  // 3 large essential targets: Up, Audio, Down. Each takes a third of the sidebar height.
+  // 3 large essential targets: Up, Quick Talk, Down. Each takes a third of the button area.
+  // Quick Talk's id must NOT start with "aac-": that prefix routes a fire to a phrase tile.
   const BUTTONS = [
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
-    { id: "audio", label: "Audio", glyph: "🔊", hint: "Read aloud / talk" },
+    { id: "talk", label: "Quick Talk", glyph: "🗣️", hint: "Open Quick Talk phrases" },
     { id: "down", label: "Down", glyph: "▼", hint: "Scroll down" },
   ];
 
@@ -137,19 +138,6 @@
       0% { transform: scale(1.0); opacity: 0.85; }
       100% { transform: scale(1.45); opacity: 1; }
     }
-    .aac-toggle {
-      flex: 0 0 auto; height: 40px; width: 100%;
-      display: flex; align-items: center; justify-content: center; gap: 5px;
-      border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
-      background: rgba(255,255,255,0.06); color: #f2f5f8;
-      font: 600 13.5px system-ui, sans-serif; white-space: nowrap; padding: 0 2px; cursor: pointer;
-      transition: background 120ms, border-color 120ms, box-shadow 120ms;
-    }
-    .aac-toggle.on {
-      border-color: #c084fc;
-      background: rgba(192, 132, 252, 0.22);
-      box-shadow: 0 0 10px rgba(192, 132, 252, 0.35);
-    }
     .group-wrap {
       flex: 1 1 0; display: flex; flex-direction: column; gap: 5px; width: 100%; min-height: 0;
     }
@@ -262,15 +250,7 @@
       this.modeToggle = modeToggle;
       wrap.appendChild(modeToggle);
 
-      // 2. AAC Quick Talk toggle button
-      const aacBtn = document.createElement("button");
-      aacBtn.className = "aac-toggle";
-      aacBtn.type = "button";
-      aacBtn.setAttribute("aria-label", "Toggle AAC quick speech phrase menu");
-      aacBtn.innerHTML = `<span class="aac-label">🗣️ Quick Talk</span>`;
-      aacBtn.addEventListener("click", () => this.toggleAac());
-      this.aacBtn = aacBtn;
-      wrap.appendChild(aacBtn);
+      // Quick Talk is opened from its big dwell button below (and Alt+A / voice).
 
       // 3. Navigation Buttons Group (Default)
       const navGroup = document.createElement("div");
@@ -485,11 +465,6 @@
       this.isAacOpen = !!open;
       if (this.navGroup) this.navGroup.style.display = this.isAacOpen ? "none" : "flex";
       if (this.aacGroup) this.aacGroup.style.display = this.isAacOpen ? "flex" : "none";
-      if (this.aacBtn) {
-        this.aacBtn.classList.toggle("on", this.isAacOpen);
-        const label = this.aacBtn.querySelector(".aac-label");
-        if (label) label.textContent = this.isAacOpen ? "🗣️ Talk on" : "🗣️ Quick Talk";
-      }
       this._onAacToggle?.(this.isAacOpen);
     }
 
