@@ -27,6 +27,7 @@
         "src/content/dictation.js",
         "src/content/quality.js",
         "src/content/hud.js",
+        "src/content/like-match.js",
         "src/content/content.js"
       ],
       "run_at": "document_idle"

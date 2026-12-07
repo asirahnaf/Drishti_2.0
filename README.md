@@ -231,6 +231,7 @@ src/
 │   ├── dictation.js              Social voice dictation engine & 1.5s SVG dwell guardrail
 │   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
 │   ├── hud.js                    Tracking-quality HUD card
+│   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers
