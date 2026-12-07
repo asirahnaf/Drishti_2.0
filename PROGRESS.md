@@ -1,7 +1,7 @@
 # Drishti 2.0 — Progress & Resume Notes
 
-**Last worked:** 2026-08-21
-**Resume at:** Step 3 (Gaze & Calibration) and Step 4 (DOM Actions) are fully **verified and operational**. Gaze tracking has been stabilized with 720p HD constraints, 10x temporal calibration sampling (3 clicks/dot), magnetic snapped visual cursors, and dwell hysteresis drainage. Next: Step 5 (audio/voice layer with SpeechSynthesis and SpeechRecognition supporting Bengali).
+**Last worked:** 2026-12-08
+**Resume at:** item 7 (measurement phase / user study) in the review-fix plan below. Gaze, calibration with validation, head mode, voice, link hints, dictation, Quick Talk and the tracking-quality HUD are all built and merged to `main`.
 
 This tracks the §9 build order from `Drishti_2.0_Plan.md`. Open that plan for the
 "why"; open this file for the "where we are".
@@ -26,10 +26,11 @@ history and is refreshed in step 9.)
 | 5b | **Liveness & provenance (audit, 17-agent review)** — fresh-face detection (WebGazer keeps stale landmarks: a changed landmark array = face seen this frame; HUD shows "no face", pointer stops, nothing dwells); calibration counts a sample only if WebGazer stored it; "incomplete" instead of a grade when < 4/5 dots measured; distance averaged over the validation frames; validation dots shuffled + nudged per run; results card plots every raw sample, error lines, k/5 dots, before→after redo, fresh vs reused calibration (with ID/time) and the assumptions; HUD shows where its reference pose came from; logs: accuracy CSV with provenance columns, raw-samples CSV, tracking CSV with raw values + frame counter; `tools/recompute-accuracy.js` re-derives every accuracy figure independently (tested, incl. tamper detection). Viva demo: cover camera, look away on a dot, run the recompute tool | 🔄 Built, awaiting Edge test |
 | 5c | **Review fixes (8-agent adversarial review: 35 confirmed, 3 refuted)** — camera tracks really stopped on disable (WebGazer end() never did; hidden tabs kept the camera on); duplicate video frames skipped (requestVideoFrameCallback); pre-restart landmarks never count as a face; stale pointer cleared when tracking stops / an overlay opens / face lost (mouse dwell untouched); dwell step capped and frozen while another button challenges; one shared enable(); camera-free calibration peek before auto-resume (no camera flash, preference turned off with reason); hidden tab no longer saves Gaze off; mode switch ends a running calibration/check; calibrate resets recenter offset (offset logged); incomplete calibrations not saved/reused; recompute tool checks px_per_cm/distance/precision_deg/bad_dots and passes honest empty runs; samples trimmed by whole runs; voice recenter/mode ReferenceError fixed (pre-existing); gestures restart after restore and in head mode; trackingMode synced across tabs. **Deferred (low):** head-mode HUD reference vs saved neutral pose; inner-window-size check on restore (would also reject harmless devtools docking) | 🔄 Built, awaiting Edge test |
 | 5d | **First real Edge run → reliability + timing** — the 2 Dec run showed the tracker at ~5 Hz (switching abruptly between ~5 and ~25 Hz, in head mode too; not light, distance or the gaze model, which costs ~5 ms/frame). Accuracy card/log now: per-dot spread, standard error and sample rate; ± (≈95 %) on the average; validation dots keep recording until 15 samples (1–3 s); grade "unreliable" when < 4 dots have 8+ samples or a ± over 2° spans two grade bands (the real run read "fair" from 4–5 samples/dot at ± 4.9°); recompute tool re-derives ±, reliable dots and Hz (older logs still checked). Tracking log + HUD: camera fps, loop rate, FaceMesh ms, predict ms, gesture/audio/long-task ms per s, longest gap — to find the 5 Hz cause on the next run | 🔄 Built, awaiting Edge run |
-| 6 | **Tracking-quality HUD, part 2** — uncertainty bubble around the gaze cursor, accuracy-drift estimate from button fires, quick 3-dot recalibration | ⬜ |
+| 6 | **Tracking-quality HUD, part 2** — uncertainty bubble around the gaze cursor, accuracy-drift estimate from button fires, quick 3-dot recalibration | ✅ `16df0c2` |
+| 6b | **Simplification after the first Edge runs** — hostile-page tests for the private gaze-frame channel (`ba842b8`); hand gestures and their 31 MB model removed (`ec3d3be`); Share button removed (`c8c4ac7`); honest pointer-noise warning instead of "keep your head still" (`388c67a`); larger header controls (`fe47fbc`); big **Quick Talk** dwell button replaces Audio (`a1df81a`) — read-aloud stays on voice | ✅ |
 | 7 | Measurement phase — user study (validation error, throughput, task time, voice accuracy, SUS, NASA-TLX) | ⬜ |
 | 8 | Update thesis + viva cheat sheet numbers to match the final code | ⬜ |
-| 9 | Docs cleanup (README duplicates and broken links, this file) | ⬜ |
+| 9 | Docs cleanup (README duplicates and broken links, this file) | ✅ README/manifest/PROGRESS realigned with the code (Dec 2026) |
 
 **HUD design rules (items 4 and 6):**
 - Never present a live *accuracy* number. Accuracy needs a known target, so it is only
@@ -63,7 +64,7 @@ history and is refreshed in step 9.)
 | 2 | Shadow-DOM sidebar + dwell state machine (mouse-driven) | ✅ Done |
 | 3 | **WebGazer integration + calibration** | ✅ Done (720p, temporal sampling, snapping) |
 | 4 | DOM-independent actions (scroll, copy-link, read-aloud) | ✅ Done |
-| 5 | Audio layer (SpeechRecognition voice input + Bengali) | ⬜ To do |
+| 5 | Audio layer (SpeechRecognition voice input + Bengali) | ✅ Voice input done (browser language, RNNoise filter); Bengali-specific commands ⬜ |
 | 6 | Tier 1 + Tier 2 APIs (YouTube + Mastodon, OAuth) | ⬜ To do |
 | 7 | Site adapters + graceful degradation + earcons + a11y fallback | ⬜ To do |
 | 8 | Live Share (WebRTC): view-only → guided → assist | ⬜ To do |
@@ -72,19 +73,18 @@ history and is refreshed in step 9.)
 
 ---
 
-## What works right now (verified by user)
+## What works right now
 
-Sidebar renders in Edge with all 8 buttons: **Up, Like, Comment, Share, Audio,
-Reply, React, Down**. Dwell ring fills on all; green flash on fire.
+Sidebar (right edge): **Gaze / Voice** toggles, the **Eye Gaze ↔ Head Motion** switcher, and three big
+dwell buttons — **Up, Quick Talk, Down**. Dwell ring fills on gaze or mouse; green flash on fire.
 
 - **Up / Down** — scroll the page.
-- **Share** — copies page link to clipboard (toast confirms).
-- **Audio** — reads the page aloud (SpeechSynthesis); dwell again to stop.
-- **Like / Comment / Reply / React** — fire but only toast ("needs the site login —
-  coming in a later step"); real actions land in Step 6.
+- **Quick Talk** — opens the AAC phrase drawer (Yes, No, Water, Help!, Thanks, Back).
+- **Voice** — navigation, site search, link hints ("show links" → "click 4"), dictation, tab control,
+  read aloud, share / copy link, like, screenshot, calibrate, recenter, HUD.
+- **Tracking-quality HUD** (`Alt + H`) — pose, distance, light, smoothness, last measured error.
 
-Input is currently the **mouse**. Gaze (Step 3) is a drop-in swap — it feeds the
-SAME `dwell.update(x, y)`.
+Earlier history of the 8-button prototype (Like/Comment/Share/Audio/Reply/React) is in git.
 
 ---
 

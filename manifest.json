@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Drishti 2.0 — Gaze + Voice Browser Companion",
   "version": "0.1.0",
-  "description": "Hands-free browsing for motor-impaired users: ~6 large gaze buttons + voice, instead of a gaze keyboard.",
+  "description": "Hands-free browsing for motor-impaired users: 3 large gaze buttons + voice, instead of a gaze keyboard.",
   "minimum_chrome_version": "116",
 
   "background": {
@@ -27,6 +27,7 @@
         "src/content/dictation.js",
         "src/content/quality.js",
         "src/content/hud.js",
+        "src/content/like-match.js",
         "src/content/content.js"
       ],
       "run_at": "document_idle"
@@ -35,8 +36,6 @@
 
   "permissions": [
     "storage",
-    "activeTab",
-    "scripting",
     "tabs",
     "downloads"
   ],

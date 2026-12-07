@@ -98,6 +98,9 @@
     .gaze-toggle.on .dot { background: #2ecc71; }
     .gaze-toggle.head-mode.on { border-color: #a855f7; background: rgba(168, 85, 247, 0.20); }
     .gaze-toggle.head-mode.on .dot { background: #a855f7; }
+    /* Camera on, still starting / calibrating: amber until the tracker is ready. */
+    .gaze-toggle.starting { border-color: #f5a623; background: rgba(245,166,35,0.18); }
+    .gaze-toggle.starting .dot { background: #f5a623; animation: pulse 1.2s infinite; }
     .mode-toggle {
       flex: 0 0 auto; height: 38px; width: 100%;
       display: flex; align-items: center; justify-content: center; gap: 4px;
@@ -407,10 +410,22 @@
       this.setGazeState(this._isGazeOn);
     }
 
+    /** Camera is starting / calibrating: show "on" in amber until setGazeState() settles it. */
+    setGazeStarting() {
+      if (!this.gazeBtn) return;
+      this.gazeBtn.classList.remove("on");
+      this.gazeBtn.classList.add("starting");
+      this.gazeBtn.setAttribute("aria-label", "Eye-gaze control starting (calibrating)");
+      const label = this.gazeBtn.querySelector(".gaze-label");
+      if (label) label.textContent = `${this.trackingMode === "head" ? "Head" : "Gaze"} on`;
+    }
+
     /** Reflect gaze on/off in the toggle button. */
     setGazeState(on) {
       this._isGazeOn = !!on;
       if (!this.gazeBtn) return;
+      this.gazeBtn.classList.remove("starting");
+      this.gazeBtn.setAttribute("aria-label", "Toggle eye-gaze control");
       this.gazeBtn.classList.toggle("on", !!on);
       this.gazeBtn.classList.toggle("head-mode", this.trackingMode === "head");
       const label = this.gazeBtn.querySelector(".gaze-label");

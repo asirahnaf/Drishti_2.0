@@ -133,15 +133,25 @@
       "like-button-view-model button, #segmented-like-button button, ytd-like-button-renderer button"
     );
     if (ytLikeBtn) {
+      if (ytLikeBtn.getAttribute("aria-pressed") === "true") {
+        sidebar.toast("👍 Already liked"); // pressing again would un-like it
+        return;
+      }
       ytLikeBtn.click();
       sidebar.toast("👍 Liked YouTube video");
       return;
     }
 
-    const genericLike = document.querySelector(
-      'button[aria-label*="like" i], button[aria-label*="favorite" i], [role="button"][aria-label*="like" i]'
-    );
+    // Other sites: a visible button whose label means "like" — never "Dislike" /
+    // "Unlike" (see like-match.js).
+    const isLike = window.Drishti?.isLikeLabel;
+    const genericLike = isLike && [...document.querySelectorAll('button[aria-label], [role="button"][aria-label]')]
+      .find((el) => isLike(el.getAttribute("aria-label")) && el.getClientRects().length > 0);
     if (genericLike) {
+      if (genericLike.getAttribute("aria-pressed") === "true") {
+        sidebar.toast("👍 Already liked");
+        return;
+      }
       genericLike.click();
       sidebar.toast("👍 Liked item");
       return;
@@ -970,6 +980,9 @@
           return;
         }
         gazeBusy = true;
+        // Turning on waits for the camera AND the whole calibration; say so meanwhile
+        // instead of showing "Gaze off" while the camera is running.
+        if (!gaze.running) sidebar.setGazeStarting();
         try {
           const on = await gaze.toggle();
           syncGazeUi(on, { persist: true });
