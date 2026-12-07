@@ -116,7 +116,7 @@
                 <div class="zoom fair">—<small>distance</small></div>
                 <div class="info" title="≈ distance from iris size · tracker updates per second · each eye seen open (●) or hidden (○)">—</div>
                 <div class="bar light"><span>Light</span><div class="track"><div class="fill"></div></div></div>
-                <div class="bar steady"><span>Steadiness</span><div class="track"><div class="fill"></div></div></div>
+                <div class="bar steady"><span>Smoothness</span><div class="track"><div class="fill"></div></div></div>
               </div>
             </div>
             <div class="meas" title="Errors MEASURED against known targets: the last accuracy check or touch-up, and where you recently clicked. Not a live accuracy reading."></div>

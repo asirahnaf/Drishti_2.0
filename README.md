@@ -169,6 +169,11 @@ flowchart TD
   $$\Delta x = \frac{\text{innerWidth}}{2} - x_{\text{current}}, \quad \Delta y = \frac{\text{innerHeight}}{2} - y_{\text{current}}$$
 - In Head Motion Mode, automatically re-anchors neutral head yaw and pitch without requiring a recalibration.
 
+### 11. Tracking-Quality HUD ([`hud.js`](file:///I:/Drishti%202.0/src/content/hud.js), [`quality.js`](file:///I:/Drishti%202.0/src/content/quality.js))
+- Live card showing head pose, distance (iris-based), sampling rate, light and **Smoothness**, plus the last *measured* error (never a live accuracy claim).
+- **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. Above 70 px the HUD shows *"Pointer is noisy"*. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
+- The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
+
 ---
 
 ## Keyboard Shortcuts

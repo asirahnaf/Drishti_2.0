@@ -72,6 +72,15 @@ test("jittery pointer → steadiness issue", () => {
   assert.equal(r.meters.steady, 0);
 });
 
+test("noisy pointer advice is about light and distance, never \"keep your head still\"", () => {
+  const noisy = { ...good, precisionPx: 90 };
+  assert.equal(assessQuality({ ...noisy, luma: 95 }).issues.find((i) => i.code === "jitter").text, "Pointer is noisy — add light on your face");
+  assert.equal(assessQuality({ ...noisy, distanceCm: 75 }).top, "Pointer is noisy — sit a little closer");
+  assert.equal(assessQuality({ ...noisy, distanceCm: 54 }).top, "Pointer is noisy — more light or sitting closer usually helps");
+  assert.equal(assessQuality(noisy).top, "Pointer is noisy — more light or sitting closer usually helps");
+  assert.doesNotMatch(assessQuality(noisy).top, /head/i);
+});
+
 test("worst issue comes first", () => {
   const r = assessQuality({ ...good, luma: 40, roll: base.roll + 9 });
   assert.equal(r.issues[0].code, "dark"); // poor beats fair
