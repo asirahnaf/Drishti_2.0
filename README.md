@@ -2,7 +2,7 @@
 
 **Gaze + Voice Multimodal Browser Companion** — an accessible, hands-free browser extension designed for motor-impaired users (ALS, quadriplegia, cerebral palsy, or temporary motor injury). See [`Drishti_2.0_Plan.md`](./Drishti_2.0_Plan.md) for the original specification.
 
-Vanilla JavaScript, Manifest V3, zero external runtime CDNs, zero build step. Fully self-contained with offline MediaPipe FaceMesh and browser-native Web Speech APIs.
+Vanilla JavaScript, Manifest V3, zero external runtime CDNs, zero build step. Face and eye tracking (WebGazer + MediaPipe FaceMesh) and the RNNoise voice filter run locally from bundled files. **Voice recognition is not offline:** it uses the browser's Web Speech API, which sends audio to the browser vendor's speech service (Google in Chrome, Microsoft in Edge).
 
 ---
 
@@ -14,7 +14,7 @@ The diagram below maps the runtime multimodal flow and currently implemented com
 flowchart TD
     subgraph Inputs ["Input Layer"]
         Mouse["🖱️ Mouse Fallback<br/>(Pointer move)"]
-        Gaze["👁️ Gaze Tracking<br/>WebGazer + FaceMesh iframe<br/>(300-slot buffer · Kalman filtered)"]
+        Gaze["👁️ Gaze Tracking<br/>WebGazer + FaceMesh iframe<br/>(300-slot buffer · Accela filtered)"]
         Voice["🎙️ Voice Commands<br/>Web Speech API<br/>(Phonetic Parser · Multi-tab Sync)"]
         AudioFilter["🧠 Neural Noise Filter<br/>RNNoise WASM + Decibel Gate<br/>(Local 48kHz VAD · Hum & Chatter Block)"]
     end
@@ -52,6 +52,8 @@ flowchart TD
     Voice -->|"Click [number]"| ClickHint
     Voice -->|"Dictate text"| Dictation
     Voice -->|"Read aloud / Stop reading"| Read
+    Voice -->|"Like"| Like
+    Voice -->|"Screenshot"| Screenshot
 
     Dwell --> Sidebar
     Sidebar --> ScrollUp
@@ -70,7 +72,7 @@ flowchart TD
 
 ## Features Implemented
 
-### 1. Multimodal Voice Navigation & Context-Aware Search ([`voice.js`](file:///I:/Drishti%202.0/src/content/voice.js))
+### 1. Multimodal Voice Navigation & Context-Aware Search ([`voice.js`](src/content/voice.js))
 - **Hands-Free Navigation:** Speak natural commands such as:
   - *"Go to YouTube"*, *"Open Wikipedia"*, *"Go to Reddit"* (automatically adds TLDs and directs tabs).
   - *"Go back"*, *"Go forward"*, *"Scroll down"*, *"Scroll up"*, *"Scroll to top"*, *"Scroll to bottom"*.
@@ -83,7 +85,7 @@ flowchart TD
   - Synchronizes user activation state via `chrome.storage.local` across all open tabs.
   - Automatically recovers from routine Chromium speech recognition WebSocket disconnections (`network` error) without turning off the toggle or prompting for permissions.
 
-### 2. Two-Stage Audio Noise Suppression & RNNoise Neural VAD ([`frame.js`](file:///I:/Drishti%202.0/src/gaze/frame.js), [`voice.js`](file:///I:/Drishti%202.0/src/content/voice.js))
+### 2. Two-Stage Audio Noise Suppression & RNNoise Neural VAD ([`frame.js`](src/gaze/frame.js), [`voice.js`](src/content/voice.js))
 - **Stage 1: Adaptive Decibel / Energy Gate (RMS):**
   - Instantaneous root-mean-square audio energy analysis in Web Audio API at 48kHz.
   - Automatically suppresses constant background fan hum, air conditioning, and room noise below $-44\text{ dB}$.
@@ -96,7 +98,7 @@ flowchart TD
   - When Voice is active but silent: the sidebar toggle displays a calm blue dot.
   - When the user actively speaks: the button dot immediately illuminates **vibrant emerald green** (`#2ecc71`) with an energetic pulse, confirming verified human speech in real-time.
 
-### 2. Vimium-Style Numbered Link Hints ([`hints.js`](file:///I:/Drishti%202.0/src/content/hints.js))
+### 3. Vimium-Style Numbered Link Hints ([`hints.js`](src/content/hints.js))
 - **Hands-Free Deep-Page Navigation:**
   - Triggered by saying *"Show links"*, *"Show hints"*, or pressing `Alt + L`.
   - Scans the visible viewport and overlays high-contrast yellow numbered badges (`[1]`, `[2]`, `[3]`, ...) over all visible links, buttons, and form inputs.
@@ -104,15 +106,7 @@ flowchart TD
   - Speak *"Click 4"* or simply *"4"* to simulate an authentic user click and automatically dismiss all active badges.
   - Auto-hides after 12 seconds of inactivity or upon page scroll.
 
-### 3. Vimium-Style Numbered Link Hints ([`hints.js`](file:///I:/Drishti%202.0/src/content/hints.js))
-- **Hands-Free Deep-Page Navigation:**
-  - Triggered by saying *"Show links"*, *"Show hints"*, or pressing `Alt + L`.
-  - Scans the visible viewport and overlays high-contrast yellow numbered badges (`[1]`, `[2]`, `[3]`, ...) over all visible links, buttons, and form inputs.
-- **Direct Speech or Shortcut Selection:**
-  - Speak *"Click 4"* or simply *"4"* to simulate an authentic user click and automatically dismiss all active badges.
-  - Auto-hides after 12 seconds of inactivity or upon page scroll.
-
-### 4. AAC Quick-Reply Speech Dock ([`aac.js`](file:///I:/Drishti%202.0/src/content/aac.js), [`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
+### 4. AAC Quick-Reply Speech Dock ([`aac.js`](src/content/aac.js), [`sidebar.js`](src/content/sidebar.js))
 - **Immediate Communication for Non-Verbal Users:**
   - Dwell on the big sidebar **`Quick Talk`** button, press `Alt + A`, or say *"Quick talk"* to open an Augmentative and Alternative Communication (AAC) speech drawer.
   - Provides 6 ultra-large, high-contrast dwellable phrase buttons:
@@ -126,7 +120,7 @@ flowchart TD
   1. Immediately announces the phrase aloud at 100% volume through device speakers using browser-native `SpeechSynthesis`.
   2. Automatically inserts the phrase into any active chat input or message composer (e.g., Discord, WhatsApp Web, Slack, Messenger).
 
-### 5. Social Media Voice Dictation & Gaze Guardrail ([`dictation.js`](file:///I:/Drishti%202.0/src/content/dictation.js))
+### 5. Social Media Voice Dictation & Gaze Guardrail ([`dictation.js`](src/content/dictation.js))
 - **Smart Input Detection:**
   - Automatically binds to focused `input[type="text"]`, `textarea`, or modern `[contenteditable]` rich text editors (Twitter/X, Facebook, YouTube comment threads).
   - Compatible with React and Vue virtual DOMs using prototype value descriptor dispatchers.
@@ -135,7 +129,7 @@ flowchart TD
   - Features a **1.5-second SVG Circular Dwell Ring** on `[Confirm & Send]`.
   - Fixating gaze or hovering on the button fills the green dwell progress ring before submitting the form or pressing `Enter`, protecting motor-impaired users from premature accidental sends.
 
-### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
+### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles.
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
@@ -147,31 +141,31 @@ flowchart TD
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
-### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
+### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](src/content/gaze.js))
 - **Center-First Orthogonal Pattern:** Starts at screen center $(50\%, 50\%)$ to lock a zero-bias neutral gaze baseline, then calibrates orthogonal axes (top, bottom, left, right) and corners.
 - **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
 - **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
 - **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
 
-### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](file:///I:/Drishti%202.0/src/content/content.js))
+### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
   $$\alpha = \alpha_{\min} + (\alpha_{\max} - \alpha_{\min}) \cdot \left(\frac{\text{dist} - D_{\text{deadband}}}{D_{\text{saccade}} - D_{\text{deadband}}}\right)^{1.5}$$
   - **Stationary / Button Dwell ($\le 3.5\text{px}$):** Deadband freezes sensor noise and micro-tremors completely, preventing jitter and accidental dwell drops.
   - **Saccadic Travel ($> 95\text{px}$):** Smoothing instantly scales to $\alpha = 0.85$ ($180\text{px}/\text{frame}$ slew cap), snapping directly to targets with zero lag.
 - **Strict Mouse Bounds:** Mouse pointer input enforces strict physical element boundaries, completely preventing accidental sidebar dwell fires during ordinary mouse use.
 
-### 9. Head Motion Tracking Mode ([`frame.js`](file:///I:/Drishti%202.0/src/gaze/frame.js), [`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
+### 9. Head Motion Tracking Mode ([`frame.js`](src/gaze/frame.js), [`sidebar.js`](src/content/sidebar.js))
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
 
-### 10. Instant Posture Re-Centering (Opentrack Zero) ([`voice.js`](file:///I:/Drishti%202.0/src/content/voice.js), [`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
+### 10. Instant Posture Re-Centering (Opentrack Zero) ([`voice.js`](src/content/voice.js), [`gaze.js`](src/content/gaze.js))
 - **1-Second Drift Reset:** When adjusting chair position, slumping, or turning, saying **"Center"** or **"Recenter"** (or pressing `Alt + C`) instantly re-zeros the baseline origin:
   $$\Delta x = \frac{\text{innerWidth}}{2} - x_{\text{current}}, \quad \Delta y = \frac{\text{innerHeight}}{2} - y_{\text{current}}$$
 - In Head Motion Mode, automatically re-anchors neutral head yaw and pitch without requiring a recalibration.
 
-### 11. Tracking-Quality HUD ([`hud.js`](file:///I:/Drishti%202.0/src/content/hud.js), [`quality.js`](file:///I:/Drishti%202.0/src/content/quality.js))
+### 11. Tracking-Quality HUD ([`hud.js`](src/content/hud.js), [`quality.js`](src/content/quality.js))
 - Live card showing head pose, distance (iris-based), sampling rate, light and **Smoothness**, plus the last *measured* error (never a live accuracy claim).
 - **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. Above 70 px the HUD shows *"Pointer is noisy"*. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
@@ -182,13 +176,13 @@ flowchart TD
 
 | Shortcut | Description |
 | :--- | :--- |
-| `C` | Start / restart hands-free 9-dot eye calibration |
 | `Alt + C` | Instant 1-second pointer / head posture re-center (Opentrack zero) |
 | `Alt + M` | Toggle Tracking Mode between `👁️ Eye Gaze` and `👤 Head Motion` |
 | `Alt + V` | Toggle Voice Engine (speech commands & navigation) |
 | `Alt + L` | Toggle Vimium-style Numbered Link Hints overlay |
 | `Alt + A` | Toggle AAC Quick Talk Speech Drawer |
 | `Alt + D` | Toggle Voice Dictation on currently focused text field |
+| `Alt + H` | Show / hide the tracking-quality HUD |
 
 ---
 
@@ -206,7 +200,7 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** (or press `C`) to calibrate, then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
+2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like:
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
@@ -218,26 +212,37 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
 ## Project Structure
 
 ```
-manifest.json                     MV3 extension manifest & content script permissions
+manifest.json                     MV3 extension manifest & permissions
+package.json                      Dev scripts only (`npm test`); the extension has no build step
 src/
 ├── background/
-│   └── service-worker.js         Message router, storage manager, tab navigation & screenshot capture
+│   └── service-worker.js         Message router, storage, tab navigation & screenshot capture
 ├── content/
-│   ├── aac.js                    AAC Quick-Reply Speech dock & laptop audio announcements
-│   ├── content.js                Content script orchestrator, voice router, pointer dynamics
-│   ├── dictation.js              Social voice dictation engine & 1.5s SVG dwell guardrail
+│   ├── platform.js               Cross-browser `chrome`/`browser` handle & shared settings
 │   ├── dwell.js                  Dwell state machine (IDLE → HOVER → CONFIRM → FIRE)
-│   ├── gaze.js                   Content-side gaze controller & automated 9-dot calibration UI
-│   ├── hints.js                  Vimium-style numbered link hint badges & speech click dispatcher
+│   ├── aac.js                    AAC Quick-Reply Speech dock & laptop audio announcements
 │   ├── sidebar.js                Shadow-DOM sidebar UI, wide hitboxes, Gaze/Voice toggles
-│   └── voice.js                  Web Speech engine, silence auto-recovery, phonetic command parser
+│   ├── calibration.js            Calibration & validation maths (shared with the gaze frame)
+│   ├── drift.js                  Accuracy-drift estimate from button fires & clicks
+│   ├── gaze.js                   Content-side gaze controller, calibration & validation UI
+│   ├── voice-parser.js           Phonetic voice-command parser (pure, unit-tested)
+│   ├── voice.js                  Web Speech engine & silence auto-recovery
+│   ├── hints.js                  Vimium-style numbered link hint badges & speech click dispatcher
+│   ├── dictation.js              Social voice dictation engine & 1.5s SVG dwell guardrail
+│   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
+│   ├── hud.js                    Tracking-quality HUD card
+│   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── gaze/
-│   ├── frame.html                Full-viewport sandbox overlay for WebGazer + FaceMesh
-│   └── frame.js                  WASM model execution, camera feed capture
+│   ├── frame.html                Extension-origin iframe hosting the camera & trackers
+│   ├── preload.js                Shims loaded before WebGazer
+│   └── frame.js                  WebGazer + FaceMesh, head mode, RNNoise audio, quality metrics
 └── vendor/
-    ├── mediapipe/
-    │   └── face_mesh/            Bundled FaceMesh solution assets & WASM
+    ├── mediapipe/face_mesh/      Bundled FaceMesh solution assets & WASM
+    ├── rnnoise/                  Bundled RNNoise WASM noise suppressor
     └── webgazer.js               Bundled WebGazer library (patched with 300-slot data window)
+tests/                            Node unit & security tests (`npm test`)
+tools/
+└── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
 ```
 
 ---
