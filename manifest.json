@@ -18,10 +18,15 @@
         "src/content/dwell.js",
         "src/content/aac.js",
         "src/content/sidebar.js",
+        "src/content/calibration.js",
+        "src/content/drift.js",
         "src/content/gaze.js",
+        "src/content/voice-parser.js",
         "src/content/voice.js",
         "src/content/hints.js",
         "src/content/dictation.js",
+        "src/content/quality.js",
+        "src/content/hud.js",
         "src/content/content.js"
       ],
       "run_at": "document_idle"
@@ -43,12 +48,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "src/gaze/*",
-        "src/vendor/*",
-        "src/vendor/mediapipe/*",
-        "src/vendor/mediapipe/face_mesh/*",
-        "src/vendor/mediapipe/gesture_recognizer/*",
-        "src/vendor/mediapipe/gesture_recognizer/wasm/*"
+        "src/gaze/frame.html"
       ],
       "matches": ["<all_urls>"]
     }

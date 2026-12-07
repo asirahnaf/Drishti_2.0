@@ -1,0 +1,8 @@
+{
+  "name": "drishti-2",
+  "private": true,
+  "description": "Drishti 2.0 browser extension — dev scripts only (the extension itself has no build step).",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\""
+  }
+}

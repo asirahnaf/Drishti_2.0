@@ -2,8 +2,14 @@
 <html>
 <head>
   <meta charset="utf-8" />
+  <!-- Pin the colour scheme. If this document and the <iframe> element disagree
+       (e.g. Google declares "light dark" and the OS is dark), the browser paints the
+       frame with an OPAQUE white backdrop, covering the whole page. gaze.js pins the
+       iframe element to "light" too, so they always match and stay transparent. -->
+  <meta name="color-scheme" content="light" />
   <title>Drishti gaze frame</title>
   <style>
+    :root { color-scheme: light; }
     /* This whole document is an invisible, click-through overlay. WebGazer runs
        here at the extension origin; nothing is meant to be seen. The parent page
        sizes the iframe to the full viewport so WebGazer's coordinate clamping
@@ -29,12 +35,14 @@
   </style>
 </head>
 <body>
-  <!-- Load order: preload shims, webgazer, vision wasm loader & bundle, rnnoise, then frame.js -->
+  <!-- Load order: preload shims, webgazer, vision wasm loader & bundle, rnnoise,
+       calibration maths (shared with the content script), then frame.js -->
   <script src="preload.js"></script>
   <script src="../vendor/webgazer.js"></script>
   <script src="../vendor/mediapipe/gesture_recognizer/wasm/vision_wasm_internal.js"></script>
   <script src="../vendor/mediapipe/gesture_recognizer/vision_bundle.js"></script>
   <script src="../vendor/rnnoise/rnnoise.js"></script>
+  <script src="../content/calibration.js"></script>
   <script src="frame.js"></script>
 </body>
 </html>

@@ -172,11 +172,22 @@
       display: none;
       transform: translate(-50%, -50%);
     }
+    /* Uncertainty bubble (HUD part 2): radius = last MEASURED error of this setup
+       (accuracy check / touch-up / recent clicks), never a live accuracy claim. */
+    .gaze-bubble {
+      position: fixed; border-radius: 50%; pointer-events: none; display: none;
+      z-index: 2147483646; transform: translate(-50%, -50%);
+      border: 1.5px dashed rgba(64, 196, 255, 0.55); background: rgba(64, 196, 255, 0.06);
+      transition: width 300ms ease, height 300ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) { .gaze-bubble { transition: none; } }
   `;
   class Sidebar {
     /** @param {HTMLElement} host  the #drishti-host node from content.js */
     constructor(host) {
-      this.root = host.attachShadow ? host.attachShadow({ mode: "open" }) : null;
+      // Closed shadow root: page scripts get host.shadowRoot === null, so they cannot
+      // read the gaze cursor position (i.e. where the user is looking).
+      this.root = host.attachShadow ? host.attachShadow({ mode: "closed" }) : null;
       if (!this.root) throw new Error("[Drishti] host cannot host a shadow root");
       this.buttons = new Map(); // id -> { el, ringFill }
       this.isAacOpen = false;
@@ -294,7 +305,10 @@
       // Visual gaze feedback cursor
       this.gazeCursor = document.createElement("div");
       this.gazeCursor.className = "gaze-cursor";
-      this.root.append(this.gazeCursor);
+      this.gazeBubble = document.createElement("div");
+      this.gazeBubble.className = "gaze-bubble";
+      this.bubbleR = null;
+      this.root.append(this.gazeBubble, this.gazeCursor);
     }
 
     /** Zones for the dwell engine: id + a live getRect() (recomputed each hit-test). */
@@ -356,6 +370,28 @@
       } else {
         this.gazeCursor.style.display = "none";
       }
+      const b = this.gazeBubble;
+      if (b) {
+        const on = show && this.bubbleR != null;
+        b.style.display = on ? "block" : "none";
+        if (on) {
+          b.style.left = `${x}px`;
+          b.style.top = `${y}px`;
+        }
+      }
+    }
+
+    /** Radius (px) of the uncertainty bubble around the gaze cursor; null hides it. */
+    setBubble(r) {
+      this.bubbleR = Number.isFinite(r) ? r : null;
+      if (!this.gazeBubble) return;
+      if (this.bubbleR == null) {
+        this.gazeBubble.style.display = "none";
+        return;
+      }
+      const d = `${2 * this.bubbleR}px`;
+      this.gazeBubble.style.width = d;
+      this.gazeBubble.style.height = d;
     }
 
     /** Brief green flash on fire, so the user sees the action landed. */
