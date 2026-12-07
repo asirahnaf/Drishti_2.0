@@ -9,11 +9,11 @@
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
 
-  // 4 large essential targets: Up, Share, Audio, Down. Each takes 25% of sidebar height.
+  // 3 large essential targets: Up, Quick Talk, Down. Each takes a third of the button area.
+  // Quick Talk's id must NOT start with "aac-": that prefix routes a fire to a phrase tile.
   const BUTTONS = [
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
-    { id: "share", label: "Share", glyph: "↗", hint: "Share / copy link" },
-    { id: "audio", label: "Audio", glyph: "🔊", hint: "Read aloud / talk" },
+    { id: "talk", label: "Quick Talk", glyph: "🗣️", hint: "Open Quick Talk phrases" },
     { id: "down", label: "Down", glyph: "▼", hint: "Scroll down" },
   ];
 
@@ -85,11 +85,11 @@
       display: flex; gap: 4px; flex: 0 0 auto; width: 100%;
     }
     .gaze-toggle, .voice-toggle {
-      flex: 1 1 0; height: 28px;
+      flex: 1 1 0; height: 34px;
       display: flex; align-items: center; justify-content: center; gap: 4px;
       border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
       background: rgba(255,255,255,0.06); color: #f2f5f8;
-      font: 600 10.5px system-ui, sans-serif; cursor: pointer;
+      font: 600 12px system-ui, sans-serif; cursor: pointer;
       transition: background 120ms, border-color 120ms;
       padding: 0 2px;
     }
@@ -99,13 +99,16 @@
     .gaze-toggle.head-mode.on { border-color: #a855f7; background: rgba(168, 85, 247, 0.20); }
     .gaze-toggle.head-mode.on .dot { background: #a855f7; }
     .mode-toggle {
-      flex: 0 0 auto; height: 23px; width: 100%;
+      flex: 0 0 auto; height: 38px; width: 100%;
       display: flex; align-items: center; justify-content: center; gap: 4px;
-      border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
-      background: rgba(255,255,255,0.04); color: #c0c6d0;
-      font: 600 10px system-ui, sans-serif; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
+      background: rgba(255,255,255,0.06); color: #dfe4ea;
+      font: 600 12.5px system-ui, sans-serif; white-space: nowrap; padding: 0 2px;
+      letter-spacing: -0.2px; cursor: pointer;
       transition: background 120ms, border-color 120ms, color 120ms;
     }
+    .mode-toggle { gap: 3px; }
+    .mode-icon { font-size: 11.5px; }
     .mode-toggle:hover {
       background: rgba(255,255,255,0.10); color: #fff; border-color: rgba(255,255,255,0.3);
     }
@@ -134,19 +137,6 @@
     @keyframes speaking-pulse {
       0% { transform: scale(1.0); opacity: 0.85; }
       100% { transform: scale(1.45); opacity: 1; }
-    }
-    .aac-toggle {
-      flex: 0 0 auto; height: 28px; width: 100%;
-      display: flex; align-items: center; justify-content: center; gap: 5px;
-      border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
-      background: rgba(255,255,255,0.06); color: #f2f5f8;
-      font: 600 11px system-ui, sans-serif; cursor: pointer;
-      transition: background 120ms, border-color 120ms, box-shadow 120ms;
-    }
-    .aac-toggle.on {
-      border-color: #c084fc;
-      background: rgba(192, 132, 252, 0.22);
-      box-shadow: 0 0 10px rgba(192, 132, 252, 0.35);
     }
     .group-wrap {
       flex: 1 1 0; display: flex; flex-direction: column; gap: 5px; width: 100%; min-height: 0;
@@ -260,15 +250,7 @@
       this.modeToggle = modeToggle;
       wrap.appendChild(modeToggle);
 
-      // 2. AAC Quick Talk toggle button
-      const aacBtn = document.createElement("button");
-      aacBtn.className = "aac-toggle";
-      aacBtn.type = "button";
-      aacBtn.setAttribute("aria-label", "Toggle AAC quick speech phrase menu");
-      aacBtn.innerHTML = `<span class="aac-label">🗣️ Quick Talk</span>`;
-      aacBtn.addEventListener("click", () => this.toggleAac());
-      this.aacBtn = aacBtn;
-      wrap.appendChild(aacBtn);
+      // Quick Talk is opened from its big dwell button below (and Alt+A / voice).
 
       // 3. Navigation Buttons Group (Default)
       const navGroup = document.createElement("div");
@@ -483,11 +465,6 @@
       this.isAacOpen = !!open;
       if (this.navGroup) this.navGroup.style.display = this.isAacOpen ? "none" : "flex";
       if (this.aacGroup) this.aacGroup.style.display = this.isAacOpen ? "flex" : "none";
-      if (this.aacBtn) {
-        this.aacBtn.classList.toggle("on", this.isAacOpen);
-        const label = this.aacBtn.querySelector(".aac-label");
-        if (label) label.textContent = this.isAacOpen ? "🗣️ Talk on" : "🗣️ Quick Talk";
-      }
       this._onAacToggle?.(this.isAacOpen);
     }
 

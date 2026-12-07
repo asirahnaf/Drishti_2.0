@@ -596,7 +596,7 @@
   // so "turned / closer / further" is always relative to how they were calibrated.
   const Q = {
     timer: null,
-    s2s: [],          // squared sample-to-sample distances (fixation only)
+    s2s: [],          // sample-to-sample step lengths, px (saccades excluded)
     lastPt: null,
     baseline: null,   // { yaw, pitch, roll, scale }
     acc: null,        // running sums while collecting a baseline
@@ -748,7 +748,7 @@
     if (Q.lastPt) {
       const d = Math.hypot(x - Q.lastPt.x, y - Q.lastPt.y);
       if (d < Q_SACCADE_PX) {
-        Q.s2s.push(d * d);
+        Q.s2s.push(d); // step length; summarised by CAL.typicalStepPx
         if (Q.s2s.length > Q_WINDOW) Q.s2s.shift();
       }
     }
@@ -906,7 +906,7 @@
       roll: face?.roll ?? null,
       scale: face?.scale ?? null,
       luma: measureLuma(face),
-      precisionPx: s2s.length >= 10 ? Math.sqrt(s2s.reduce((a, v) => a + v, 0) / s2s.length) : null,
+      precisionPx: CAL ? CAL.typicalStepPx(s2s) : null,
       hz,
       eyeClosedMs: face ? closedMs : null,
       distanceCm: face?.distanceCm ?? null,

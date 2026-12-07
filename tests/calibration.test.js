@@ -266,3 +266,34 @@ test("a wide ± does not hide a clearly bad result (poor across the whole ± ran
   assert.ok(r.uncertaintyDeg > C.MAX_UNCERTAINTY_DEG, `±${r.uncertaintyDeg}°`);
   assert.equal(r.grade, "poor");
 });
+
+// --- typicalStepPx: live pointer-noise estimate -----------------------------------
+
+// Deterministic Gaussian noise (mulberry32 + Box-Muller) so the test never flakes.
+function gaussSteps(n, sigma, seed = 7) {
+  let a = seed;
+  const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const g = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  return Array.from({ length: n }, () => Math.hypot(sigma * g(), sigma * g()));
+}
+const rms = (s) => Math.sqrt(s.reduce((a, v) => a + v * v, 0) / s.length);
+
+test("typicalStepPx: null below 10 steps, 1.2 × median otherwise", () => {
+  assert.equal(C.typicalStepPx([1, 2, 3]), null);
+  assert.equal(C.typicalStepPx(null), null);
+  assert.equal(C.typicalStepPx([10, 10, 10, 10, 10, 20, 20, 20, 20, 20]), 18); // median 15
+});
+
+test("typicalStepPx: pure tracker noise reads the same as the old RMS (thresholds still valid)", () => {
+  const steps = gaussSteps(4000, 40);
+  const ratio = C.typicalStepPx(steps) / rms(steps);
+  assert.ok(ratio > 0.95 && ratio < 1.05, `ratio ${ratio.toFixed(3)}`);
+});
+
+test("typicalStepPx: a few small eye hops barely move it, unlike the RMS", () => {
+  const noise = gaussSteps(26, 40, 11);
+  const withHops = noise.concat([115, 110, 118, 112]); // reading hops under the 120 px cut-off
+  const rmsRise = rms(withHops) - rms(noise);
+  const typRise = C.typicalStepPx(withHops) - C.typicalStepPx(noise);
+  assert.ok(typRise < rmsRise / 2, `typical +${typRise.toFixed(1)} px vs RMS +${rmsRise.toFixed(1)} px`);
+});

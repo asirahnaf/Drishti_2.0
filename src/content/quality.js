@@ -14,7 +14,9 @@
 //   roll        degrees, line through the outer eye corners
 //   scale       inter-ocular distance ÷ video width (bigger = closer to the camera)
 //   luma        mean brightness of the face region, 0–255 (null if not measured yet)
-//   precisionPx RMS sample-to-sample distance of the raw pointer, CSS px (null if too few samples)
+//   precisionPx typical sample-to-sample distance of the raw pointer, CSS px: 1.2 × the
+//               median step, which equals the RMS step for pure tracker noise but is not
+//               pushed up by occasional small eye movements (null if too few samples)
 //   baseline    { yaw, pitch, roll, scale } captured during calibration, or null
 //   hz          tracker sampling rate (updates per second), null until measured
 //   eyeClosedMs [a, b] how long each eye has been continuously closed (0 = open)
@@ -37,7 +39,9 @@
     absScaleFar: { fair: 0.06, poor: 0.045 }, // used only when there is no baseline yet
     lumaDark: { fair: 80, poor: 50 },
     lumaBright: { fair: 225, poor: 245 },
-    precision: { fair: 70, poor: 140 },   // px RMS-S2S of the raw (unsmoothed) pointer
+    precision: { fair: 70, poor: 140 },   // px, typical step of the raw (unsmoothed) pointer
+    noisyLuma: 110,                       // below this, light is the first advice for a noisy pointer
+    noisyFarCm: 65,                       // beyond this, sitting closer is the first advice
     hz: { fair: 15, poor: 8 },            // tracker updates per second (webcams give ~30)
     oneEyeMs: 1000,                       // one eye hidden this long → glare / hair / squint
     bothEyesMs: 1500,                     // both closed this long → not a blink
@@ -115,7 +119,12 @@
     }
 
     if (Number.isFinite(m.precisionPx)) {
-      add("jitter", grade(m.precisionPx, T.precision), "Pointer is shaky — keep your head still");
+      // Pointer noise comes from the tracker (few iris pixels per screen pixel), not from
+      // the user's head, so the advice is about light and distance, never "keep still".
+      const dim = Number.isFinite(m.luma) && m.luma < T.noisyLuma;
+      const far = Number.isFinite(m.distanceCm) && m.distanceCm > T.noisyFarCm;
+      const tip = dim ? "add light on your face" : far ? "sit a little closer" : "more light or sitting closer usually helps";
+      add("jitter", grade(m.precisionPx, T.precision), `Pointer is noisy — ${tip}`);
     }
 
     issues.sort((a, c) => RANK[c.severity] - RANK[a.severity]);

@@ -276,13 +276,29 @@
     return rows;
   }
 
+  /**
+   * Typical size of the raw pointer's frame-to-frame step, px, for the live noise
+   * reading. 1.2 × the median step: for pure 2-D tracker noise the step length is
+   * Rayleigh-distributed, whose RMS is ≈1.2 × its median, so the old RMS thresholds
+   * still apply. Unlike the RMS, a few small eye movements (reading hops under the
+   * saccade cut-off) barely move the median. null below 10 steps.
+   * @param {number[]} steps step lengths, px
+   */
+  function typicalStepPx(steps) {
+    if (!Array.isArray(steps) || steps.length < 10) return null;
+    const s = steps.slice().sort((a, b) => a - b);
+    const mid = s.length >> 1;
+    const median = s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    return 1.2 * median;
+  }
+
   const api = {
     CALIB_POINTS, VALIDATION_POINTS, DATA_WINDOW, SAMPLES_PER_POINT, MAX_REDO_POINTS,
     SETTLE_MS, STRICT_MS, VALIDATE_SETTLE_MS, VALIDATE_COLLECT_MS, HEAD_VALIDATE_SETTLE_MS,
     VALIDATE_TARGET_SAMPLES, VALIDATE_MAX_COLLECT_MS, MIN_DOT_SAMPLES, MAX_UNCERTAINTY_DEG,
     STORE_VERSION, MAX_AGE_MS, PX_PER_CM, DEFAULT_DISTANCE_CM, GRADE_DEG, MIN_VALID_DOTS, VALIDATION_JITTER,
     summarizeDot, collectDone, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
-    poseMoved, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
+    poseMoved, typicalStepPx, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
   };
   NS.calibration = api;
 

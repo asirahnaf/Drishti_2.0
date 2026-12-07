@@ -70,7 +70,7 @@
     return host;
   }
 
-  // Read aloud the most relevant text on the page (§4 Audio, §6 read-aloud).
+  // Read aloud the most relevant text on the page (voice "read aloud"; §6 read-aloud).
   // DOM-independent: uses SpeechSynthesis, no site markup needed. Toggles on repeat.
   function readAloud(sidebar) {
     const synth = window.speechSynthesis;
@@ -78,7 +78,7 @@
       sidebar.toast("Read-aloud not supported in this browser");
       return;
     }
-    // Second press while speaking = stop (barge-in comes in Step 5).
+    // Asking again while speaking = stop (barge-in comes in Step 5).
     if (synth.speaking) {
       synth.cancel();
       sidebar.toast("Stopped reading");
@@ -103,10 +103,10 @@
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 1;
     synth.speak(u);
-    sidebar.toast("Reading aloud… (Audio again to stop)");
+    sidebar.toast("Reading aloud… (say \"stop reading\" to stop)");
   }
 
-  // Share/copy the current page link (§4 Share). DOM-independent: navigator.share
+  // Share/copy the current page link (voice "share" / "copy link"). DOM-independent: navigator.share
   // where available (mobile/secure contexts), else clipboard, else a prompt.
   async function shareLink(sidebar) {
     const url = location.href;
@@ -181,8 +181,8 @@
     }
   }
 
-  // Step 2+: what happens when a zone fires. DOM-independent actions (scroll, share,
-  // read-aloud) are wired now — they need no site markup so they never break (§4, §8).
+  // Step 2+: what happens when a zone fires. DOM-independent actions (scroll,
+  // Quick Talk) are wired now — they need no site markup so they never break (§4, §8).
   // Site-specific actions (like/comment/react) arrive with the APIs in Step 6.
   function makeFireHandler(sidebar) {
     return (zone) => {
@@ -201,11 +201,8 @@
         case "down":
           window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
           break;
-        case "share":
-          shareLink(sidebar);
-          break;
-        case "audio":
-          readAloud(sidebar);
+        case "talk":
+          sidebar.toggleAac(); // opens the phrase drawer; its Close tile brings these back
           break;
         default:
           window.Drishti?.log?.(`[Drishti] FIRE '${zone.id}'`);
