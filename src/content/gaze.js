@@ -133,7 +133,6 @@
     /**
      * @param {object} opts
      * @param {(x:number,y:number,mode?:string)=>void} opts.onGaze  viewport gaze coords
-     * @param {(gesture:string, score:number)=>void} opts.onGesture hand gesture recognition
      * @param {()=>void} opts.onCalibComplete calibration finished
      * @param {(state:object)=>void} opts.onAudioState audio gate and RNNoise VAD state
      * @param {string} [opts.trackingMode] "gaze" or "head"
@@ -143,7 +142,7 @@
      * @param {()=>void} [opts.onPointerStop] the tracker stopped driving the pointer (face lost,
      *   tracking off, calibration/accuracy overlay open): drop its last point so nothing dwells
      */
-    constructor({ onGaze, onGesture, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", toast }) {
+    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", toast }) {
       this.onGaze = onGaze || (() => {});
       this.onQuality = onQuality || (() => {});
       this.onValidation = onValidation || (() => {});
@@ -166,7 +165,6 @@
       this.modelEpoch = 0;
       this.lastAccuracy = null; // {px, source, epoch}: last measured error of THIS setup
       this._resultKey = null;   // key that closed the last result card
-      this.onGesture = onGesture || (() => {});
       this.onCalibComplete = onCalibComplete || (() => {});
       this.onAudioState = onAudioState || (() => {});
       this.trackingMode = trackingMode; // "gaze" or "head"
@@ -304,11 +302,6 @@
         case "calibProgress":
         case "calibPointDone":
           this._onCalibProgress?.(d);
-          break;
-        case "gesture":
-          if (this.running && this.onGesture) {
-            this.onGesture(d.gesture, d.score);
-          }
           break;
         case "quality":
           // Tracking-quality measurements for the HUD (only while tracking runs)

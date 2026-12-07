@@ -15,8 +15,8 @@
        sizes the iframe to the full viewport so WebGazer's coordinate clamping
        (max of clientWidth/innerWidth) matches the visible viewport exactly. */
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
-    /* WebGazer injects #webgazerVideoContainer. Keep it rendering (for gesture recognition)
-       while completely invisible (opacity 0) unless preview is requested. */
+    /* WebGazer injects #webgazerVideoContainer. Keep it rendering (WebGazer reads frames
+       from its <video>) while completely invisible (opacity 0) unless preview is requested. */
     #webgazerVideoContainer {
       position: fixed !important;
       top: 0 !important;
@@ -35,12 +35,10 @@
   </style>
 </head>
 <body>
-  <!-- Load order: preload shims, webgazer, vision wasm loader & bundle, rnnoise,
+  <!-- Load order: preload shims, webgazer, rnnoise,
        calibration maths (shared with the content script), then frame.js -->
   <script src="preload.js"></script>
   <script src="../vendor/webgazer.js"></script>
-  <script src="../vendor/mediapipe/gesture_recognizer/wasm/vision_wasm_internal.js"></script>
-  <script src="../vendor/mediapipe/gesture_recognizer/vision_bundle.js"></script>
   <script src="../vendor/rnnoise/rnnoise.js"></script>
   <script src="../content/calibration.js"></script>
   <script src="frame.js"></script>

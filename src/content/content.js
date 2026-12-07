@@ -127,14 +127,14 @@
     }
   }
 
-  // Multimodal Hand Gesture: Thumbs Up -> Like current item (e.g. YouTube like button)
+  // Voice "like": press the like button of the current item (e.g. the YouTube video)
   function likeCurrentItem(sidebar) {
     const ytLikeBtn = document.querySelector(
       "like-button-view-model button, #segmented-like-button button, ytd-like-button-renderer button"
     );
     if (ytLikeBtn) {
       ytLikeBtn.click();
-      sidebar.toast("👍 Thumbs Up: Liked YouTube video!");
+      sidebar.toast("👍 Liked YouTube video");
       return;
     }
 
@@ -143,16 +143,16 @@
     );
     if (genericLike) {
       genericLike.click();
-      sidebar.toast("👍 Thumbs Up: Liked item!");
+      sidebar.toast("👍 Liked item");
       return;
     }
 
-    sidebar.toast("👍 Thumbs Up detected!");
+    sidebar.toast("No like button found on this page");
   }
 
-  // Multimodal Hand Gesture: Open Palm -> Full page screenshot capture & download
+  // Voice "screenshot": capture the visible tab and save it to Downloads
   async function takeScreenshot(sidebar) {
-    sidebar.toast("✋ Palm held: Capturing screenshot...", 2500);
+    sidebar.toast("📸 Capturing screenshot…", 2500);
     try {
       const res = await send(MSG.CAPTURE_SCREENSHOT);
       if (!res?.ok) {
@@ -681,8 +681,6 @@
     // hover → ring → fire flow is identical to the mouse.
     let smoothedX = null;
     let smoothedY = null;
-    let lastGestureTime = 0;
-    let lastGestureType = "";
     let gaze = null;
     let voice = null;
 
@@ -818,22 +816,6 @@
         onCalibComplete: () => {
           smoothedX = null;
           smoothedY = null;
-        },
-        onGesture: (gestureName, score) => {
-          const now = Date.now();
-          if (gestureName === lastGestureType && now - lastGestureTime < 2000) return;
-          if (now - lastGestureTime < 1000) return;
-
-          lastGestureTime = now;
-          lastGestureType = gestureName;
-
-          window.Drishti?.log?.(`[Drishti] Gesture recognized: ${gestureName} (${(score * 100).toFixed(0)}%)`);
-
-          if (gestureName === "Thumb_Up") {
-            likeCurrentItem(sidebar);
-          } else if (gestureName === "Open_Palm") {
-            takeScreenshot(sidebar);
-          }
         },
         onValidation: (rep, info) => {
           const cal = window.Drishti?.calibration;

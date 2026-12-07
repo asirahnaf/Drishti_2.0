@@ -31,7 +31,7 @@
   if (!CAL) console.error("[Drishti/frame] calibration.js not loaded — check frame.html");
 
   // --- Private channel to the content script (review problem 3) -------------------
-  // Everything this frame sends (gaze x/y, head pose, audio levels, gestures) is
+  // Everything this frame sends (gaze x/y, head pose, audio levels) is
   // personal data. It travels over an extension runtime port, which page scripts
   // cannot observe — never window.postMessage, which the host page can read.
   // The content script gave us a per-session nonce in our URL #hash; we prove we
@@ -265,16 +265,6 @@
       running = true;
       startQualityLoop();
       post({ evt: "ready" });
-
-      // Pre-load gesture recognizer model in background so it's ready when calibration ends.
-      // (Do NOT start gesture loop yet; it will be started upon calibration completion)
-      initGestureRecognizer().then((gr) => {
-        if (gr) {
-          console.info("[Drishti/frame] Gesture recognizer pre-loaded and standing by.");
-          // Head mode has no calibration end to start gestures from.
-          if (running && trackingMode === "head" && !isCalibrating) startGestureLoop();
-        }
-      });
     } catch (err) {
       running = false;
       const name = (err && err.name) || "";
@@ -287,135 +277,6 @@
       post({ evt: "error", name, message: String(message) });
       try { wg.end(); } catch (_) {}
     }
-  }
-
-  let gestureRecognizer = null;
-  let gestureInterval = null;
-
-  async function initGestureRecognizer() {
-    if (gestureRecognizer) return gestureRecognizer;
-    if (typeof Vision === "undefined" || !Vision.FilesetResolver || !Vision.GestureRecognizer) {
-      console.warn("[Drishti/frame] Vision library not loaded in frame");
-      post({ evt: "toast", msg: "Vision library not loaded in frame", ms: 4000 });
-      return null;
-    }
-
-    try {
-      const wasmPath = ext.runtime.getURL("src/vendor/mediapipe/gesture_recognizer/wasm");
-      const modelPath = ext.runtime.getURL("src/vendor/mediapipe/gesture_recognizer/gesture_recognizer.task");
-
-      console.info("[Drishti/frame] Pre-fetching gesture model buffer...", modelPath);
-      post({ evt: "toast", msg: "Loading Hand Gestures...", ms: 3000 });
-
-      // Pre-fetch model bytes as Uint8Array buffer to avoid internal fetch issues
-      const modelResp = await fetch(modelPath);
-      if (!modelResp.ok) throw new Error(`Model fetch failed: ${modelResp.status}`);
-      const modelBuffer = new Uint8Array(await modelResp.arrayBuffer());
-
-      console.info("[Drishti/frame] Resolving WASM fileset...", wasmPath);
-      const vision = await Vision.FilesetResolver.forVisionTasks(wasmPath);
-
-      // Clear global Module to isolate Tasks Vision from WebGazer's FaceMesh Module
-      const savedModule = window.Module;
-      window.Module = undefined;
-      if (typeof self !== "undefined") self.Module = undefined;
-
-      try {
-        gestureRecognizer = await Vision.GestureRecognizer.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetBuffer: modelBuffer,
-          },
-          runningMode: "VIDEO",
-          numHands: 1,
-        });
-      } finally {
-        if (savedModule) window.Module = savedModule;
-      }
-
-      console.info("[Drishti/frame] GestureRecognizer initialized successfully!");
-      post({ evt: "toast", msg: "✋ Gestures Ready: Thumbs Up 👍 & Palm ✋", ms: 4000 });
-      return gestureRecognizer;
-    } catch (err) {
-      console.error("[Drishti/frame] GestureRecognizer initialization failed:", err);
-      post({ evt: "toast", msg: "Gesture setup error: " + (err?.message || err), ms: 6000 });
-      return null;
-    }
-  }
-
-  let gestureRunning = false;
-  let lastGestureTime = 0;
-  let gestureCanvas = null;
-  let gestureCtx = null;
-
-  function startGestureLoop() {
-    if (gestureInterval) clearInterval(gestureInterval);
-    lastGestureTime = 0;
-
-    // Run every 400ms (2.5 fps) using an offscreen downsampled canvas (320x180).
-    // This reduces inference time from 70ms to ~8ms, completely preventing main-thread freezes.
-    gestureInterval = setInterval(() => {
-      if (!running || !gestureRecognizer || gestureRunning) return;
-
-      const video = document.getElementById("webgazerVideoFeed");
-      if (!video || video.readyState < 2 || video.videoWidth === 0) return;
-
-      if (!gestureCanvas) {
-        gestureCanvas = document.createElement("canvas");
-        gestureCanvas.width = 320;
-        gestureCanvas.height = 180;
-        gestureCtx = gestureCanvas.getContext("2d", { willReadFrequently: true });
-      }
-
-      gestureRunning = true;
-      const gT0 = performance.now();
-      try {
-        gestureCtx.drawImage(video, 0, 0, 320, 180);
-        const nowMs = performance.now();
-        const results = gestureRecognizer.recognizeForVideo(gestureCanvas, nowMs);
-
-        if (results && results.gestures && results.gestures.length > 0) {
-          const topGesture = results.gestures[0][0];
-          const landmarks = results.landmarks && results.landmarks.length > 0 ? results.landmarks[0] : null;
-
-          if (topGesture && topGesture.categoryName !== "None") {
-            const name = topGesture.categoryName;
-            const score = topGesture.score;
-
-            // Hand Elevation Check:
-            // Landmark 0 is the wrist. If wrist Y > 0.82, the hand is resting at the bottom
-            // of the camera frame (e.g. typing on the laptop keyboard or resting on desk).
-            // Requiring wrist Y <= 0.82 ensures the user has intentionally raised their hand.
-            const wristY = landmarks && landmarks[0] ? landmarks[0].y : 0.5;
-            const isHandRaised = wristY <= 0.82;
-
-            if (isHandRaised && score >= 0.50) {
-              if (name === "Thumb_Up" || name === "Open_Palm") {
-                const now = Date.now();
-                // 2.5 second cooldown between successful activations
-                if (now - lastGestureTime > 2500) {
-                  lastGestureTime = now;
-                  console.info(`[Drishti/frame] Gesture fired: ${name} (${(score * 100).toFixed(0)}%, wristY: ${wristY.toFixed(2)})`);
-                  post({ evt: "gesture", gesture: name, score });
-                }
-              }
-            }
-          }
-        }
-      } catch (err) {
-        // Ignore single frame slips
-      } finally {
-        gestureRunning = false;
-        PERF.gestMs += performance.now() - gT0;
-      }
-    }, 400);
-  }
-
-  function stopGestureLoop() {
-    if (gestureInterval) {
-      clearInterval(gestureInterval);
-      gestureInterval = null;
-    }
-    gestureRunning = false;
   }
 
   // --- Calibration (review problem 6) --------------------------------------------
@@ -520,14 +381,13 @@
 
   async function onCalibStart() {
     calibGen++;
-    console.info("[Drishti/frame] Calibration started: stopping gesture loop & clearing old regression data");
+    console.info("[Drishti/frame] Calibration started: clearing old regression data");
     isCalibrating = true;
     calibPt = null;
     resetQualityBaseline(); // the pose held during calibration becomes the new baseline
     resetSteadiness();
     prevHead = null;
     prevIris = null;
-    stopGestureLoop();
     if (wg && typeof wg.clearData === "function") {
       try {
         await wg.clearData();
@@ -538,16 +398,13 @@
   }
 
   function onCalibEnd() {
-    console.info("[Drishti/frame] Calibration ended: starting gesture loop");
+    console.info("[Drishti/frame] Calibration ended");
     isCalibrating = false;
     calibPt = null;
     commitBaseline(5, "calibration");
     resetSteadiness();
     prevHead = null;
     prevIris = null;
-    if (gestureRecognizer && running) {
-      startGestureLoop();
-    }
   }
 
   // --- Saved calibration + head neutral pose (persist across pages) --------------
@@ -665,7 +522,6 @@
       Q.acc = null;
       resetSteadiness();
       console.info(`[Drishti/frame] Calibration restored (${saved.samples.length} samples, ${chk.ageMin} min old)`);
-      if (gestureRecognizer) startGestureLoop(); // otherwise only a calibration end starts them
       // A touch-up correction made for this calibration (same zoom rescale as the dots).
       const o = saved.offset;
       const offset = o && Number.isFinite(o.dx) && Number.isFinite(o.dy)
@@ -786,12 +642,12 @@
   // loopHz   WebGazer loop iterations per second, including repeats of the same image
   // meshMs   mean wall time of one FaceMesh pass (tracker.getEyePatches)
   // predictMs mean time of one gaze-model prediction (regression.predict)
-  // gestureMsPerS / audioMsPerS / longTaskMsPerS  main-thread time per second spent on
-  //          hand gestures, the voice VAD, and any task over 50 ms (browser-reported)
+  // audioMsPerS / longTaskMsPerS  main-thread time per second spent on the voice VAD,
+  //          and on any task over 50 ms (browser-reported)
   // maxGapMs longest pause between two loop iterations
   const PERF = {
     loops: 0, lastLoopAt: 0, maxGap: 0, meshMs: 0, meshN: 0, predMs: 0, predN: 0,
-    gestMs: 0, audioMs: 0, longMs: 0, presentedAtTick: null, observer: null,
+    audioMs: 0, longMs: 0, presentedAtTick: null, observer: null,
   };
   function perfLoopTick() {
     const t = performance.now();
@@ -837,14 +693,13 @@
       loopHz: perS(PERF.loops),
       meshMs: PERF.meshN ? Math.round((PERF.meshMs / PERF.meshN) * 10) / 10 : null,
       predictMs: PERF.predN ? Math.round((PERF.predMs / PERF.predN) * 10) / 10 : null,
-      gestureMsPerS: perS(PERF.gestMs),
       audioMsPerS: perS(PERF.audioMs),
       longTaskMsPerS: perS(PERF.longMs),
       maxGapMs: PERF.maxGap ? Math.round(PERF.maxGap) : null,
     };
     PERF.presentedAtTick = presented;
     PERF.loops = 0; PERF.maxGap = 0; PERF.meshMs = 0; PERF.meshN = 0; PERF.predMs = 0; PERF.predN = 0;
-    PERF.gestMs = 0; PERF.audioMs = 0; PERF.longMs = 0;
+    PERF.audioMs = 0; PERF.longMs = 0;
     return out;
   }
 
@@ -1364,7 +1219,6 @@
   }
 
   function stop() {
-    stopGestureLoop();
     stopQualityLoop();
     calibGen++;
     calibPt = null;
@@ -1416,15 +1270,12 @@
       case "calibPeek":     peekCalibration(d.reqId); break;
       case "calibForget":   forgetCalibration(); break;
       case "calibOffset":   saveCalibOffset(d.dx, d.dy, d.id, d.afterPx); break;
-      case "startGestures": startGestureLoop(); break;
-      case "stopGestures":  stopGestureLoop(); break;
       case "startAudio":    startAudioProcessor(); break;
       case "stopAudio":     stopAudioProcessor(); break;
       case "setTrackingMode":
         trackingMode = d.mode === "head" ? "head" : "gaze";
         resetQualityBaseline();
         applyHeadNeutral();
-        if (trackingMode === "head" && running && gestureRecognizer && !isCalibrating) startGestureLoop();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
         break;
       case "recenter":
