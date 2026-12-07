@@ -131,7 +131,7 @@ flowchart TD
 
 ### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
-- Header row with independent **Gaze** and **Voice** toggles.
+- Header row with independent **Gaze** and **Voice** toggles. While the camera starts and calibrates, the Gaze toggle shows an amber **"Gaze on"**; it turns green when tracking is ready, or back to **"Gaze off"** if calibration is cancelled (`Esc`).
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
 - 3 primary utility targets (each occupying a third of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).

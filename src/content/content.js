@@ -980,6 +980,9 @@
           return;
         }
         gazeBusy = true;
+        // Turning on waits for the camera AND the whole calibration; say so meanwhile
+        // instead of showing "Gaze off" while the camera is running.
+        if (!gaze.running) sidebar.setGazeStarting();
         try {
           const on = await gaze.toggle();
           syncGazeUi(on, { persist: true });
