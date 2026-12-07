@@ -1,8 +1,8 @@
 # Project Drishti 2.0
 
-**Gaze + Voice + Gesture Multimodal Browser Companion** — an accessible, hands-free browser extension designed for motor-impaired users (ALS, quadriplegia, cerebral palsy, or temporary motor injury). See [`Drishti_2.0_Plan.md`](./Drishti_2.0_Plan.md) for the original specification.
+**Gaze + Voice Multimodal Browser Companion** — an accessible, hands-free browser extension designed for motor-impaired users (ALS, quadriplegia, cerebral palsy, or temporary motor injury). See [`Drishti_2.0_Plan.md`](./Drishti_2.0_Plan.md) for the original specification.
 
-Vanilla JavaScript, Manifest V3, zero external runtime CDNs, zero build step. Fully self-contained with offline MediaPipe FaceMesh, MediaPipe Tasks Vision models, and browser-native Web Speech APIs.
+Vanilla JavaScript, Manifest V3, zero external runtime CDNs, zero build step. Fully self-contained with offline MediaPipe FaceMesh and browser-native Web Speech APIs.
 
 ---
 
@@ -15,7 +15,6 @@ flowchart TD
     subgraph Inputs ["Input Layer"]
         Mouse["🖱️ Mouse Fallback<br/>(Pointer move)"]
         Gaze["👁️ Gaze Tracking<br/>WebGazer + FaceMesh iframe<br/>(300-slot buffer · Kalman filtered)"]
-        Gesture["✋ Camera Hand Gestures<br/>MediaPipe Tasks Vision<br/>(Local WASM · Thumbs Up & Palm)"]
         Voice["🎙️ Voice Commands<br/>Web Speech API<br/>(Phonetic Parser · Multi-tab Sync)"]
         AudioFilter["🧠 Neural Noise Filter<br/>RNNoise WASM + Decibel Gate<br/>(Local 48kHz VAD · Hum & Chatter Block)"]
     end
@@ -33,8 +32,8 @@ flowchart TD
         ScrollDown["Scroll Down (▼)"]
         Share["Copy / Share Link (↗)"]
         Read["Read Aloud TTS (🔊)"]
-        Like["Like Current Item (👍)"]
-        Screenshot["Screenshot Download (✋)"]
+        Like["Like Current Item (voice)"]
+        Screenshot["Screenshot Download (voice)"]
         SiteSearch["Context-Aware Site Search<br/>(YouTube · Wikipedia · Reddit · Google)"]
         WebNav["Tab Navigation<br/>(Go to URL · Back · Forward)"]
         ClickHint["Simulate Click on Badge #"]
@@ -46,8 +45,6 @@ flowchart TD
     Gaze -->|"x, y"| Dwell
     Gaze -->|"x, y"| Dictation
     Mouse -->|"x, y"| Dictation
-    Gesture -->|"Thumb_Up"| Like
-    Gesture -->|"Open_Palm"| Screenshot
 
     AudioFilter -.->|"VAD Guard (P ≥ 0.65)"| Voice
     Voice -->|"Search [query]"| SiteSearch
@@ -68,7 +65,7 @@ flowchart TD
     Dictation --> SendPost
 
     classDef done fill:#1f7a3d,stroke:#2ecc71,color:#ffffff;
-    class Mouse,Gaze,Gesture,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Share,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
+    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Share,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
 ```
 
 ---
@@ -150,32 +147,26 @@ flowchart TD
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
-### 7. Camera Hand Gestures ([`frame.js`](file:///I:/Drishti%202.0/src/gaze/frame.js), [`content.js`](file:///I:/Drishti%202.0/src/content/content.js))
-- Bundled MediaPipe Tasks Vision `GestureRecognizer` running locally in sandbox iframe:
-  - **👍 Thumbs Up (`Thumb_Up`):** Likes the current YouTube video or posts an affirmative toast.
-  - **✋ Open Palm (`Open_Palm`):** Captures a high-resolution screenshot via `chrome.tabs.captureVisibleTab` and saves it to the Downloads folder.
-  - **Anti-False Trigger:** Enforces wrist elevation threshold ($y \le 0.82$), confidence $\ge 0.50$, and a 2.5-second cooldown.
-
-### 8. Interactive Gaze-Dwell Calibration ([`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
+### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
 - **Center-First Orthogonal Pattern:** Starts at screen center $(50\%, 50\%)$ to lock a zero-bias neutral gaze baseline, then calibrates orthogonal axes (top, bottom, left, right) and corners.
 - **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
 - **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
 - **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
 
-### 9. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](file:///I:/Drishti%202.0/src/content/content.js))
+### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](file:///I:/Drishti%202.0/src/content/content.js))
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
   $$\alpha = \alpha_{\min} + (\alpha_{\max} - \alpha_{\min}) \cdot \left(\frac{\text{dist} - D_{\text{deadband}}}{D_{\text{saccade}} - D_{\text{deadband}}}\right)^{1.5}$$
   - **Stationary / Button Dwell ($\le 3.5\text{px}$):** Deadband freezes sensor noise and micro-tremors completely, preventing jitter and accidental dwell drops.
   - **Saccadic Travel ($> 95\text{px}$):** Smoothing instantly scales to $\alpha = 0.85$ ($180\text{px}/\text{frame}$ slew cap), snapping directly to targets with zero lag.
 - **Strict Mouse Bounds:** Mouse pointer input enforces strict physical element boundaries, completely preventing accidental sidebar dwell fires during ordinary mouse use.
 
-### 10. Head Motion Tracking Mode ([`frame.js`](file:///I:/Drishti%202.0/src/gaze/frame.js), [`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
+### 9. Head Motion Tracking Mode ([`frame.js`](file:///I:/Drishti%202.0/src/gaze/frame.js), [`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
 
-### 11. Instant Posture Re-Centering (Opentrack Zero) ([`voice.js`](file:///I:/Drishti%202.0/src/content/voice.js), [`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
+### 10. Instant Posture Re-Centering (Opentrack Zero) ([`voice.js`](file:///I:/Drishti%202.0/src/content/voice.js), [`gaze.js`](file:///I:/Drishti%202.0/src/content/gaze.js))
 - **1-Second Drift Reset:** When adjusting chair position, slumping, or turning, saying **"Center"** or **"Recenter"** (or pressing `Alt + C`) instantly re-zeros the baseline origin:
   $$\Delta x = \frac{\text{innerWidth}}{2} - x_{\text{current}}, \quad \Delta y = \frac{\text{innerHeight}}{2} - y_{\text{current}}$$
 - In Head Motion Mode, automatically re-anchors neutral head yaw and pitch without requiring a recalibration.
@@ -216,7 +207,6 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
 4. **AAC Quick Talk:** Dwell on **"Quick Talk"** (or press `Alt + A`) to open the phrase drawer and dwell on any phrase to speak it aloud.
-5. **Hand Gestures:** Give a **Thumbs Up 👍** to like, or show an **Open Palm ✋** to download a screenshot.
 
 ---
 
@@ -237,12 +227,11 @@ src/
 │   ├── sidebar.js                Shadow-DOM sidebar UI, wide hitboxes, Gaze/Voice toggles
 │   └── voice.js                  Web Speech engine, silence auto-recovery, phonetic command parser
 ├── gaze/
-│   ├── frame.html                Full-viewport sandbox overlay for WebGazer + Tasks Vision
-│   └── frame.js                  WASM model execution, camera feed capture, gesture detection
+│   ├── frame.html                Full-viewport sandbox overlay for WebGazer + FaceMesh
+│   └── frame.js                  WASM model execution, camera feed capture
 └── vendor/
     ├── mediapipe/
-    │   ├── face_mesh/            Bundled FaceMesh solution assets & WASM
-    │   └── gesture_recognizer/   Bundled MediaPipe Tasks Vision bundle, WASM & .task model
+    │   └── face_mesh/            Bundled FaceMesh solution assets & WASM
     └── webgazer.js               Bundled WebGazer library (patched with 300-slot data window)
 ```
 
