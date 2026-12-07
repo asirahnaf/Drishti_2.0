@@ -138,6 +138,7 @@ flowchart TD
 ### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](file:///I:/Drishti%202.0/src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles.
+- Larger header controls: the **Eye Gaze ↔ Head Motion** switcher (38 px) and **Quick Talk** (40 px) sit under the toggles; the utility buttons below share the remaining height. These header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets.
 - 3 primary utility targets (each occupying a third of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
   - **`Audio` (🔊):** DOM-independent text-to-speech read-aloud via Web Speech API. Click again to stop.
@@ -209,7 +210,7 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
-4. **AAC Quick Talk:** Dwell on **"Quick Talk"** (or press `Alt + A`) to open the phrase drawer and dwell on any phrase to speak it aloud.
+4. **AAC Quick Talk:** Click **"Quick Talk"**, press `Alt + A`, or say *"Quick talk"* to open the phrase drawer and dwell on any phrase to speak it aloud.
 
 ---
 

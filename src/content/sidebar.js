@@ -84,11 +84,11 @@
       display: flex; gap: 4px; flex: 0 0 auto; width: 100%;
     }
     .gaze-toggle, .voice-toggle {
-      flex: 1 1 0; height: 28px;
+      flex: 1 1 0; height: 34px;
       display: flex; align-items: center; justify-content: center; gap: 4px;
       border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
       background: rgba(255,255,255,0.06); color: #f2f5f8;
-      font: 600 10.5px system-ui, sans-serif; cursor: pointer;
+      font: 600 12px system-ui, sans-serif; cursor: pointer;
       transition: background 120ms, border-color 120ms;
       padding: 0 2px;
     }
@@ -98,13 +98,16 @@
     .gaze-toggle.head-mode.on { border-color: #a855f7; background: rgba(168, 85, 247, 0.20); }
     .gaze-toggle.head-mode.on .dot { background: #a855f7; }
     .mode-toggle {
-      flex: 0 0 auto; height: 23px; width: 100%;
+      flex: 0 0 auto; height: 38px; width: 100%;
       display: flex; align-items: center; justify-content: center; gap: 4px;
-      border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
-      background: rgba(255,255,255,0.04); color: #c0c6d0;
-      font: 600 10px system-ui, sans-serif; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
+      background: rgba(255,255,255,0.06); color: #dfe4ea;
+      font: 600 12.5px system-ui, sans-serif; white-space: nowrap; padding: 0 2px;
+      letter-spacing: -0.2px; cursor: pointer;
       transition: background 120ms, border-color 120ms, color 120ms;
     }
+    .mode-toggle { gap: 3px; }
+    .mode-icon { font-size: 11.5px; }
     .mode-toggle:hover {
       background: rgba(255,255,255,0.10); color: #fff; border-color: rgba(255,255,255,0.3);
     }
@@ -135,11 +138,11 @@
       100% { transform: scale(1.45); opacity: 1; }
     }
     .aac-toggle {
-      flex: 0 0 auto; height: 28px; width: 100%;
+      flex: 0 0 auto; height: 40px; width: 100%;
       display: flex; align-items: center; justify-content: center; gap: 5px;
       border: 2px solid rgba(255,255,255,0.18); border-radius: 9px;
       background: rgba(255,255,255,0.06); color: #f2f5f8;
-      font: 600 11px system-ui, sans-serif; cursor: pointer;
+      font: 600 13.5px system-ui, sans-serif; white-space: nowrap; padding: 0 2px; cursor: pointer;
       transition: background 120ms, border-color 120ms, box-shadow 120ms;
     }
     .aac-toggle.on {
