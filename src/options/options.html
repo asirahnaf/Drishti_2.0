@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Drishti 2.0 — Settings</title>
+  <style>
+    body { font: 18px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #1b1b1b; }
+    h1 { font-size: 28px; margin-bottom: 4px; }
+    h2 { font-size: 22px; margin-top: 32px; }
+    label { display: block; font-weight: 600; margin-top: 18px; }
+    input { display: block; width: 100%; box-sizing: border-box; font-size: 20px; padding: 12px; margin-top: 6px;
+            border: 2px solid #888; border-radius: 8px; }
+    input:focus { outline: 3px solid #1a73e8; border-color: #1a73e8; }
+    .hint { color: #555; font-size: 16px; margin-top: 4px; }
+    .row { display: flex; gap: 12px; margin-top: 24px; }
+    button { font-size: 20px; padding: 12px 28px; border-radius: 8px; border: 0; background: #1a73e8; color: #fff; cursor: pointer; }
+    button.secondary { background: #e0e0e0; color: #1b1b1b; }
+    #status { margin-top: 16px; font-weight: 600; min-height: 1.5em; }
+    #status.err { color: #b00020; }
+    #status.ok { color: #137333; }
+    code { background: #f1f1f1; padding: 1px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Drishti 2.0 — Settings</h1>
+  <p class="hint">Your caregiver or helper fills this in once. Saved only in this browser.</p>
+
+  <h2>Send to caregiver</h2>
+  <p>Saying <code>send to caregiver</code> opens WhatsApp Web in a new tab, with the page title and link already typed in a chat to this number. Nothing is sent until someone presses Send.</p>
+
+  <label for="name">Caregiver's name (optional)</label>
+  <input id="name" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Ammu" />
+
+  <label for="phone">Caregiver's WhatsApp number</label>
+  <input id="phone" type="tel" maxlength="24" autocomplete="off" placeholder="e.g. +880 1712 345678" />
+  <div class="hint">Include the country code (Bangladesh: <code>+880</code>, then the number without its first 0). Leave empty to pick a contact in WhatsApp each time.</div>
+
+  <div class="row">
+    <button id="save" type="button">Save</button>
+    <button id="test" type="button" class="secondary">Test in WhatsApp</button>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <script src="../content/share.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

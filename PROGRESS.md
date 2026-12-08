@@ -28,6 +28,7 @@ history and is refreshed in step 9.)
 | 5d | **First real Edge run → reliability + timing** — the 2 Dec run showed the tracker at ~5 Hz (switching abruptly between ~5 and ~25 Hz, in head mode too; not light, distance or the gaze model, which costs ~5 ms/frame). Accuracy card/log now: per-dot spread, standard error and sample rate; ± (≈95 %) on the average; validation dots keep recording until 15 samples (1–3 s); grade "unreliable" when < 4 dots have 8+ samples or a ± over 2° spans two grade bands (the real run read "fair" from 4–5 samples/dot at ± 4.9°); recompute tool re-derives ±, reliable dots and Hz (older logs still checked). Tracking log + HUD: camera fps, loop rate, FaceMesh ms, predict ms, gesture/audio/long-task ms per s, longest gap — to find the 5 Hz cause on the next run | 🔄 Built, awaiting Edge run |
 | 6 | **Tracking-quality HUD, part 2** — uncertainty bubble around the gaze cursor, accuracy-drift estimate from button fires, quick 3-dot recalibration | ✅ `16df0c2` |
 | 6b | **Simplification after the first Edge runs** — hostile-page tests for the private gaze-frame channel (`ba842b8`); hand gestures and their 31 MB model removed (`ec3d3be`); Share button removed (`c8c4ac7`); honest pointer-noise warning instead of "keep your head still" (`388c67a`); larger header controls (`fe47fbc`); big **Quick Talk** dwell button replaces Audio (`a1df81a`) — read-aloud stays on voice | ✅ |
+| 6c | **Voice tracking on/off + share to caregiver** (branch `feature/voice-tracking-share`) — voice *"eye / head tracking on"*, *"turn on camera"*, *"stop tracking"* (same path as the Gaze toggle); *"copy link"* copies only; *"share"* / `Alt + S` share window then copy; *"send to caregiver"* opens WhatsApp Web with title + link typed (user presses Send); settings page for the caregiver's name and number (*"caregiver settings"*) | 🔄 Built, awaiting Edge test |
 | 7 | Measurement phase — user study (validation error, throughput, task time, voice accuracy, SUS, NASA-TLX) | ⬜ |
 | 8 | Update thesis + viva cheat sheet numbers to match the final code | ⬜ |
 | 9 | Docs cleanup (README duplicates and broken links, this file) | ✅ README/manifest/PROGRESS realigned with the code (Dec 2026) |
@@ -81,7 +82,8 @@ dwell buttons — **Up, Quick Talk, Down**. Dwell ring fills on gaze or mouse; g
 - **Up / Down** — scroll the page.
 - **Quick Talk** — opens the AAC phrase drawer (Yes, No, Water, Help!, Thanks, Back).
 - **Voice** — navigation, site search, link hints ("show links" → "click 4"), dictation, tab control,
-  read aloud, share / copy link, like, screenshot, calibrate, recenter, HUD.
+  read aloud, share / copy link, send to caregiver (WhatsApp), tracking on / off, like, screenshot,
+  calibrate, recenter, HUD.
 - **Tracking-quality HUD** (`Alt + H`) — pose, distance, light, smoothness, last measured error.
 
 Earlier history of the 8-button prototype (Like/Comment/Share/Audio/Reply/React) is in git.
