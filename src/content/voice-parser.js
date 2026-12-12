@@ -157,8 +157,11 @@
     }
 
     // 1b. Drishti settings (caregiver's WhatsApp number). Before "open <site>".
-    const CARER = "(?:caregivers?|care givers?|carers?|caretakers?)";
-    if (new RegExp(`^(?:open )?(?:the )?(?:${CARER} (?:settings|number)|drishti settings|settings)$`).test(text)) {
+    // Speech recognition often drops the plural ("caregiver setting") and turns
+    // "caregiver's" into "caregiver s" (normalize strips the apostrophe): accept both.
+    const CARER = "(?:caregivers?|care givers?|carers?|caretakers?|care takers?)(?: s)?";
+    const SETTINGS = "(?:settings?|options?)(?: page)?";
+    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|drishti ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
       return { action: "open-settings", toast: "⚙️ Opening Drishti settings" };
     }
 
