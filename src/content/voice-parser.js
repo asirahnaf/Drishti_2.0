@@ -151,9 +151,18 @@
     if (/^(?:help|commands|voice commands|show commands|what can i say)$/.test(text)) {
       return {
         action: "help",
-        toast: "🗣️ Say: 'Scroll down', 'Search [topic]', 'Go to YouTube', 'Next tab', 'Show links', 'Click 3', 'Dictate', 'Read aloud'",
+        toast: "🗣️ Say: 'Scroll down', 'Search [topic]', 'Go to YouTube', 'Next tab', 'Show links', 'Click 3', 'Dictate', 'Read aloud', 'Copy link', 'Send to caregiver'",
         toastMs: 6000,
       };
+    }
+
+    // 1b. Drishti settings (caregiver's WhatsApp number). Before "open <site>".
+    // Speech recognition often drops the plural ("caregiver setting") and turns
+    // "caregiver's" into "caregiver s" (normalize strips the apostrophe): accept both.
+    const CARER = "(?:caregivers?|care givers?|carers?|caretakers?|care takers?)(?: s)?";
+    const SETTINGS = "(?:settings?|options?)(?: page)?";
+    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|drishti ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
+      return { action: "open-settings", toast: "⚙️ Opening Drishti settings" };
     }
 
     // 2. Free-text commands, anchored at the start. These win over everything below.
@@ -226,6 +235,18 @@
     if (/^(?:center|re center|reset center|center (?:pointer|gaze|head|cursor))$/.test(text) || has(text, /\brecenter\b/)) {
       return { action: "recenter", toast: "🎯 Re-centering pointer to current posture" };
     }
+    // Turn tracking on / off by voice. Before the mode rules: "head tracking on" must
+    // START head tracking, not only switch the mode. mode = which tracking to start
+    // (none = keep the current mode).
+    const EYE = "(?:gaze|eye gaze|eye tracking|gaze tracking|eyes?)";
+    const HEAD = "(?:head|head tracking|head motion)";
+    const onOff = (what, word) => new RegExp(
+      `^(?:(?:turn|switch) )?${what} ${word}$|^(?:turn|switch) ${word} (?:the )?${what}$` +
+      (word === "on" ? `|^start (?:the )?${what}$` : `|^stop (?:the )?${what}$`));
+    if (onOff(EYE, "on").test(text)) return { action: "tracking", op: "on", mode: "gaze" };
+    if (onOff(HEAD, "on").test(text)) return { action: "tracking", op: "on", mode: "head" };
+    if (onOff("(?:tracking|camera)", "on").test(text)) return { action: "tracking", op: "on" };
+    if (onOff(`(?:${EYE}|${HEAD}|tracking|camera)`, "off").test(text)) return { action: "tracking", op: "off" };
     if (has(text, /\bhead (?:mode|tracking|motion)\b/) || /^(?:switch to head|use head|use my head)$/.test(text)) {
       return { action: "set-tracking-mode", mode: "head", toast: "👤 Switched to Head Motion Mode" };
     }
@@ -308,7 +329,18 @@
     if (has(text, /\bscreen ?shot\b/) || /^(?:capture|capture (?:the )?(?:screen|page)|take (?:a )?capture)$/.test(text)) {
       return { action: "screenshot", toast: "📸 Taking Screenshot..." };
     }
-    if (/^(?:share|share this|share (?:this |the )?(?:page|link))$/.test(text) || has(text, /\bcopy (?:the |this )?link\b/)) {
+    // Caregiver (WhatsApp): see "caregiver settings" near the top (before "open <site>").
+    if (new RegExp(`\\b(?:send|share|forward|whatsapp|message)\\b.*\\b${CARER}\\b`).test(text)) {
+      return { action: "caregiver", toast: "💬 Sending to caregiver" };
+    }
+    if (/^(?:share|send)(?: (?:it|this|the (?:page|link)))? (?:on|to|via|with|through|over) whats ?app$|^whats ?app (?:this|it|the (?:page|link))$/.test(text)) {
+      return { action: "caregiver", pick: true, toast: "💬 Sharing on WhatsApp" };
+    }
+    // "copy link" only copies; "share" tries the share sheet first (then copies).
+    if (has(text, /\bcopy (?:the |this )?(?:page )?(?:link|url|address)\b/)) {
+      return { action: "copy-link", toast: "🔗 Copying link" };
+    }
+    if (/^(?:share|share this|share (?:this |the )?(?:page|link))$/.test(text)) {
       return { action: "share", toast: "↗ Sharing Link" };
     }
     if (/^(?:like|like this|like (?:this |the )?(?:video|post))$/.test(text) || has(text, /\bthumbs up\b/)) {
