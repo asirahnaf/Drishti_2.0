@@ -261,6 +261,7 @@
       FACE.ref = wg.getTracker?.()?.getPositions?.() ?? null;
       FACE.freshAt = 0;
       watchVideoFrames();
+      installGazeModel(); // before instrumentPipeline: its timer then wraps this hook once
       instrumentPipeline();
       running = true;
       startQualityLoop();
@@ -655,6 +656,74 @@
     PERF.lastLoopAt = t;
     PERF.loops++;
   }
+  // --- Gaze model: smoothing (plan item G) + solve once per data change (speed) -------
+  // WebGazer's RidgeReg.predict() re-solves (XᵀX + λI)w = Xᵀy TWICE per camera frame
+  // (x and y) from calibration samples that only change when one is added: 40–48 ms
+  // of every ~200 ms loop in the 9 Dec Edge logs. Here the weights are solved once
+  // per change of the samples or the smoothing level and reused every frame.
+  // CAL.ridgeWeights is WebGazer's arithmetic in the same order, so predictions are
+  // unchanged. λ follows the smoothing level (CAL.ridgeLambda, see calibration.js).
+  let smoothing = CAL?.DEFAULT_SMOOTHING || "off";
+  let lastLambda = null;
+  const MODEL = new WeakMap(); // regression → { win, ver, level, lambda, w }
+  function modelFor(reg) {
+    const win = reg.eyeFeaturesClicks; // init() (clearData) swaps in a new window
+    const ver = reg.__drishtiVer || 0; // bumped by every addData (record, redo, restore)
+    let m = MODEL.get(reg);
+    if (!(m && m.win === win && m.ver === ver && m.level === smoothing)) {
+      const lambda = CAL ? CAL.ridgeLambda(win?.data || [], smoothing) : 1e-5;
+      m = { win, ver, level: smoothing, lambda, w: null };
+      MODEL.set(reg, m);
+    }
+    reg.ridgeParameter = m.lambda;
+    lastLambda = m.lambda;
+    return m;
+  }
+  function installGazeModel() {
+    for (const reg of wg?.getRegression?.() || []) {
+      if (!reg || reg.__drishtiModel || typeof reg.predict !== "function") continue;
+      const predict = reg.predict;
+      const addData = reg.addData;
+      // Every route that changes the samples goes through addData: recordScreenPosition
+      // (calibration, redo) and setData (restore).
+      if (typeof addData === "function") {
+        reg.addData = function (...args) {
+          this.__drishtiVer = (this.__drishtiVer || 0) + 1;
+          return addData.apply(this, args);
+        };
+      }
+      // Only WebGazer's plain ridge model has the solve we reproduce.
+      const cacheable = reg.name === "ridge" && typeof CAL?.ridgeWeights === "function"
+        && typeof wg.util?.getEyeFeats === "function";
+      reg.predict = function (eyes) {
+        let m = null;
+        try { m = modelFor(this); } catch (e) { /* keep WebGazer's own λ */ }
+        // WebGazer's own path whenever it would do something we don't: its Kalman
+        // filter, or mouse-move "trail" samples (never recorded here: mouse listeners off).
+        if (!cacheable || !m || wg.params?.applyKalmanFilter || this.trailTimes?.length) {
+          return predict.call(this, eyes);
+        }
+        if (!eyes || this.eyeFeaturesClicks.length === 0) return null; // as WebGazer
+        try {
+          if (!m.w) {
+            m.w = CAL.ridgeWeights(this.eyeFeaturesClicks.data,
+              [this.screenXClicksArray.data, this.screenYClicksArray.data], m.lambda);
+          }
+          const h = wg.util.getEyeFeats(eyes);
+          const [wx, wy] = m.w;
+          let x = 0;
+          for (let i = 0; i < h.length; i++) x += h[i] * wx[i];
+          let y = 0;
+          for (let i = 0; i < h.length; i++) y += h[i] * wy[i];
+          return { x: Math.floor(x), y: Math.floor(y) };
+        } catch (e) {
+          return predict.call(this, eyes);
+        }
+      };
+      reg.__drishtiModel = true;
+    }
+  }
+
   function instrumentPipeline() {
     const timed = (obj, name, onDone) => {
       if (!obj || typeof obj[name] !== "function" || obj[name].__drishtiTimed) return;
@@ -913,6 +982,8 @@
       baseline: Q.baseline,
       calibrating: isCalibrating,
       mode: trackingMode,
+      smoothing,
+      ridgeLambda: lastLambda,
       ...perf,
     });
   }
@@ -1277,6 +1348,10 @@
         resetQualityBaseline();
         applyHeadNeutral();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
+        break;
+      case "setSmoothing":
+        smoothing = CAL ? CAL.smoothingLevel(d.level) : "off";
+        console.info(`[Drishti/frame] Smoothing: ${smoothing}`);
         break;
       case "recenter":
         recenterHeadPose();

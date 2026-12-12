@@ -297,3 +297,92 @@ test("typicalStepPx: a few small eye hops barely move it, unlike the RMS", () =>
   const typRise = C.typicalStepPx(withHops) - C.typicalStepPx(noise);
   assert.ok(typRise < rmsRise / 2, `typical +${typRise.toFixed(1)} px vs RMS +${rmsRise.toFixed(1)} px`);
 });
+
+// --- Smoothing (plan item G) -------------------------------------------------------
+test("smoothingLevel: known levels pass, anything else falls back to off", () => {
+  for (const l of ["off", "low", "medium", "high"]) assert.equal(C.smoothingLevel(l), l);
+  assert.equal(C.smoothingLevel("extreme"), "off");
+  assert.equal(C.smoothingLevel(undefined), "off");
+  assert.equal(C.smoothingLevel("toString"), "off"); // not an inherited property
+});
+
+test("ridgeLambda: off keeps WebGazer's 1e-5; levels scale with the data", () => {
+  // 3 rows × 2 features: sum of squares = 100+400+900+1600+2500+3600 = 9100 → mean diagonal 4550
+  const rows = [[10, 20], [30, 40], [50, 60]];
+  assert.equal(C.ridgeLambda(rows, "off"), 1e-5);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "low") - 4.55) < 1e-9);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "medium") - 45.5) < 1e-9);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "high") - 455) < 1e-9);
+  // Doubling every pixel value ×4s the diagonal, and λ with it: same relative smoothing.
+  const twice = rows.map((r) => r.map((v) => 2 * v));
+  assert.ok(Math.abs(C.ridgeLambda(twice, "medium") / C.ridgeLambda(rows, "medium") - 4) < 1e-9);
+  // No calibration data yet → WebGazer's value, never NaN or 0.
+  assert.equal(C.ridgeLambda([], "high"), 1e-5);
+  assert.equal(C.ridgeLambda(null, "high"), 1e-5);
+  assert.equal(C.ridgeLambda([[0, 0]], "high"), 1e-5);
+});
+
+test("ridgeLambda: realistic WebGazer scale (150 samples × 120 pixels) gives a non-trivial λ", () => {
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rows = Array.from({ length: 150 }, () => Array.from({ length: 120 }, () => Math.floor(rand() * 256)));
+  const medium = C.ridgeLambda(rows, "medium");
+  // mean diagonal ≈ 150 × 255²/3 ≈ 3.2e6 → medium ≈ 3.2e4, i.e. ~10⁹ × WebGazer's 1e-5
+  assert.ok(medium > 2e4 && medium < 5e4, `medium λ = ${medium}`);
+});
+
+// WebGazer's own solver, cut out of the vendored bundle: ridgeWeights must match it
+// bit for bit, or caching the weights would change the predictions.
+function webgazerRidge() {
+  const src = require("node:fs").readFileSync(require.resolve("../src/vendor/webgazer.js"), "utf8");
+  const matStart = src.indexOf("xW={transpose(");
+  const matEnd = src.indexOf(",vW=xW", matStart);
+  const ridgeStart = src.indexOf("IW.ridge=function(");
+  const ridgeEnd = src.indexOf(",IW.setData=", ridgeStart);
+  assert.ok(matStart > 0 && matEnd > matStart && ridgeStart > 0 && ridgeEnd > ridgeStart,
+    "WebGazer's matrix code moved: re-check ridgeWeights against the new vendor file");
+  // eslint-disable-next-line no-new-func
+  return new Function(`const bW = null; const ${src.slice(matStart, matEnd)}; const vW = xW, IW = {};
+    ${src.slice(ridgeStart, ridgeEnd)}; return IW.ridge;`)();
+}
+
+test("ridgeWeights: identical to WebGazer's ridge solve at every smoothing level", () => {
+  const ridge = webgazerRidge();
+  const _log = console.log; console.log = () => {}; // WebGazer logs on near-singular input
+  try {
+    let seed = 11;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // Realistic shape: 150 samples × 120 equalised eye pixels, targets in screen px.
+    const rows = Array.from({ length: 150 }, () => Array.from({ length: 120 }, () => Math.floor(rand() * 256)));
+    const xs = rows.map(() => [Math.floor(rand() * 1920)]);
+    const ys = rows.map(() => [Math.floor(rand() * 1080)]);
+    for (const level of ["off", "low", "medium", "high"]) {
+      const lambda = C.ridgeLambda(rows, level);
+      const [wx, wy] = C.ridgeWeights(rows, [xs, ys], lambda);
+      assert.deepEqual(wx, ridge(xs, rows, lambda), `x weights, ${level}`);
+      assert.deepEqual(wy, ridge(ys, rows, lambda), `y weights, ${level}`);
+    }
+    // Fewer samples than features (early in calibration), plain-number targets.
+    const few = rows.slice(0, 20);
+    const [w] = C.ridgeWeights(few, [xs.slice(0, 20).map((v) => v[0])], 1e-5);
+    assert.deepEqual(w, ridge(xs.slice(0, 20), few, 1e-5));
+  } finally {
+    console.log = _log;
+  }
+});
+
+test("ridgeWeights: solves a small exact system", () => {
+  // X = I₂, λ = 1 → w = y / 2
+  const [w] = C.ridgeWeights([[1, 0], [0, 1]], [[[4], [6]]], 1);
+  assert.deepEqual(w, [2, 3]);
+});
+
+test("accuracy CSV: smoothing column at the end", () => {
+  const rep = C.validationReport([dot(50, 31), dot(40, 30), dot(60, 29), dot(55, 30), dot(45, 28)], { distanceCm: 55 });
+  const cols = C.validationCsvHeader().split(",");
+  assert.equal(cols[cols.length - 1], "smoothing");
+  const cells = C.validationCsvRow(rep, { mode: "gaze", kind: "check", runId: "r2", smoothing: "medium" }).split(",");
+  assert.equal(cells.length, cols.length);
+  assert.equal(cells[cols.indexOf("smoothing")], "medium");
+  assert.equal(C.validationCsvRow(rep, { mode: "gaze" }).split(",")[cols.indexOf("smoothing")], "");
+});

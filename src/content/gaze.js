@@ -142,7 +142,7 @@
      * @param {()=>void} [opts.onPointerStop] the tracker stopped driving the pointer (face lost,
      *   tracking off, calibration/accuracy overlay open): drop its last point so nothing dwells
      */
-    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", toast }) {
+    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", toast }) {
       this.onGaze = onGaze || (() => {});
       this.onQuality = onQuality || (() => {});
       this.onValidation = onValidation || (() => {});
@@ -168,6 +168,8 @@
       this.onCalibComplete = onCalibComplete || (() => {});
       this.onAudioState = onAudioState || (() => {});
       this.trackingMode = trackingMode; // "gaze" or "head"
+      // Plan item G: WebGazer ridge smoothing level (off / low / medium / high).
+      this.smoothing = CAL ? CAL.smoothingLevel(smoothing) : "off";
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
       this.lastRawX = window.innerWidth / 2;
@@ -394,8 +396,9 @@
         }
       }
 
-      // Configure tracking mode in the frame
+      // Configure tracking mode and smoothing in the frame
       this._post("setTrackingMode", { mode: this.trackingMode });
+      this._post("setSmoothing", { level: this.smoothing });
 
       // Kick off WebGazer in the frame. The camera preview only shows during calibration.
       const outcome = await new Promise((resolve) => {
@@ -528,6 +531,21 @@
     }
 
     /** Switch tracking mode ("gaze" vs "head"). */
+    /**
+     * Plan item G: set the gaze smoothing level. Takes effect on the next prediction
+     * (same calibration). Accuracy measured at another level no longer applies.
+     * @returns {boolean} true if the level changed
+     */
+    setSmoothing(level) {
+      const next = CAL ? CAL.smoothingLevel(level) : "off";
+      if (next === this.smoothing) return false;
+      this.smoothing = next;
+      this.modelEpoch++;
+      this.lastAccuracy = null;
+      this._post("setSmoothing", { level: next });
+      return true;
+    }
+
     setTrackingMode(mode) {
       const next = mode === "head" ? "head" : "gaze";
       // A calibration or accuracy check in progress belongs to the old mode: end it
@@ -821,7 +839,7 @@
         // Mean error + its ± : the circle the true gaze point is likely inside.
         this.lastAccuracy = { px: r.accuracyPx + (r.uncertaintyPx || 0), source: info.kind, epoch: this.modelEpoch };
       }
-      this.onValidation(v.rep, { ...info, recenter, runId: v.runId, raw: v.raw, viewport: v.viewport });
+      this.onValidation(v.rep, { ...info, recenter, smoothing: this.smoothing, runId: v.runId, raw: v.raw, viewport: v.viewport });
     }
 
     /**
@@ -882,6 +900,7 @@
       add("small", `${nSamples} live gaze samples on ${rep.measured}/${rep.total} dots (fewest on one dot: ${rep.minDotN}) · tracker ${hzTxt}`);
       add("small", `Jitter ${rep.precisionPx ?? "?"} px (RMS step between samples; larger when the tracker is slow)`);
       add("small", source);
+      if (mode === "gaze") add("small", `Smoothing: ${this.smoothing}`);
       if (tip) add("small", tip);
       add("fine", `Degrees assume 96 px/inch and ${distTxt}. ± is ≈95 % (2 × standard error over the dots). Run ${v.runId} — raw samples are in “save tracking log”.`);
       add("fine", "Space or Esc: close");

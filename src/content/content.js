@@ -612,6 +612,20 @@
         // (gaze lives inside init(); this handler is outside it)
         window.__drishti?.gaze?.recenter();
         break;
+      case "smoothing": {
+        // Plan item G: WebGazer ridge smoothing. Saved, so every tab and page uses it.
+        const g = window.__drishti?.gaze;
+        if (!g) {
+          sidebar.toast("Camera tracking is unavailable on this page", 3000);
+          break;
+        }
+        const changed = g.setSmoothing(cmd.level);
+        send(MSG.SET_SETTINGS, { patch: { smoothing: g.smoothing } }).catch(() => {});
+        sidebar.toast(changed
+          ? `〰️ Smoothing: ${g.smoothing}. Say "check accuracy" to measure it`
+          : `〰️ Smoothing is already ${g.smoothing}`, 3500);
+        break;
+      }
       case "set-tracking-mode": {
         const g = window.__drishti?.gaze;
         if (cmd.mode && g) {
@@ -756,6 +770,7 @@
     if (GazeController) {
       gaze = new GazeController({
         trackingMode: settings.trackingMode || "gaze",
+        smoothing: settings.smoothing || "off",
         onGaze: (x, y, mode) => {
           if (DR && mode !== "head") {
             const t = performance.now();
@@ -830,7 +845,7 @@
             // One accuracy row (with where it came from) + every raw sample behind it.
             validationLog.push(cal.validationCsvRow(rep, {
               mode: info.mode, redone: info.redone, kind: info.kind, runId: info.runId,
-              calibSource: info.calibSource, recenter: info.recenter,
+              calibSource: info.calibSource, recenter: info.recenter, smoothing: info.smoothing,
             }));
             validationSamples.push({ runId: info.runId, rows: cal.sampleCsvRows(info.runId, info.raw || [], {
               viewportW: info.viewport?.w, viewportH: info.viewport?.h,
@@ -972,6 +987,7 @@
           gaze.setTrackingMode(next.trackingMode);
           sidebar.setTrackingMode(next.trackingMode);
         }
+        if (next && typeof next.smoothing === "string") gaze.setSmoothing(next.smoothing);
       });
 
       sidebar.onGazeToggle(async () => {

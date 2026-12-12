@@ -72,6 +72,7 @@ const DEFAULT_SETTINGS = {
   gazeEnabled: false, // mouse-driven until Step 3 wires WebGazer
   voiceEnabled: false,
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
+  smoothing: "off", // gaze smoothing (WebGazer ridge λ): off / low / medium / high (plan item G)
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)
 };
 
