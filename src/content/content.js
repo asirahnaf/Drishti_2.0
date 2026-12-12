@@ -655,6 +655,53 @@
           : `〰️ Smoothing is already ${g.smoothing}`, 3500);
         break;
       }
+      case "face-switch": {
+        // Plan item B: "blink click on", "mouth click off"…
+        const d = window.__drishti;
+        if (!d?.setFaceSwitch) {
+          sidebar.toast("The facial switch needs camera tracking, which is unavailable on this page", 3500);
+          break;
+        }
+        const mouth = cmd.kind === "mouth";
+        const patch = mouth ? { switchMouth: cmd.on } : { switchBlink: cmd.on };
+        // Turning the last switch off also ends "switch only", so dwell selects again.
+        const cur = d.getSwitchSettings();
+        if (!cmd.on && !(mouth ? cur.switchBlink : cur.switchMouth)) patch.switchOnly = false;
+        d.setFaceSwitch(patch);
+        const how = mouth ? "open your mouth wide for about half a second" : "close both eyes for about a second, then open them";
+        let msg = cmd.on
+          ? `${mouth ? "😮 Open-mouth" : "😑 Long-blink"} select on: look at a button, ${how}`
+          : `${mouth ? "😮 Open-mouth" : "😑 Long-blink"} select off`;
+        if (cmd.on && !d.gaze?.running) msg += ". Turn on Gaze or Head tracking to use it";
+        sidebar.toast(msg, 5000);
+        break;
+      }
+      case "switch-mode": {
+        // Plan item B: "dwell only" / "switch only" / "dwell and switch".
+        const d = window.__drishti;
+        if (!d?.setFaceSwitch) {
+          sidebar.toast("The facial switch needs camera tracking, which is unavailable on this page", 3500);
+          break;
+        }
+        const cur = d.getSwitchSettings();
+        if (cmd.mode === "dwell-only") {
+          d.setFaceSwitch({ switchBlink: false, switchMouth: false, switchOnly: false });
+          sidebar.toast("⏳ Dwell only: a button selects when its ring fills", 3500);
+        } else if (cmd.mode === "switch-only") {
+          if (!cur.switchBlink && !cur.switchMouth) {
+            sidebar.toast('Turn a switch on first: say "blink click on" or "mouth click on"', 4500);
+          } else {
+            d.setFaceSwitch({ switchOnly: true });
+            sidebar.toast("Switch only: the ring fills, then blink long or open your mouth to select", 4500);
+          }
+        } else {
+          d.setFaceSwitch({ switchOnly: false });
+          sidebar.toast(cur.switchBlink || cur.switchMouth
+            ? "Dwell and switch: either one selects"
+            : 'Dwell is on. Say "blink click on" or "mouth click on" to add a switch', 4000);
+        }
+        break;
+      }
       case "tracking": {
         const setTracking = window.__drishti?.setTracking;
         if (!setTracking) {
@@ -712,7 +759,9 @@
         onState: (info) => sidebar.renderDwell(info),
         onFire: (() => {
           const fire = makeFireHandler(sidebar);
-          return (zone) => { noteDwell(zone); fire(zone); };
+          // A facial-switch fire (meta.via) is not a dwell: the gaze samples around a
+          // blink are not where the user looked, so it doesn't feed click-based drift.
+          return (zone, meta) => { if (!meta?.via) noteDwell(zone); fire(zone); };
         })(),
       });
       dwell.setZones(sidebar.getZones());
@@ -723,6 +772,69 @@
     }
 
     let lastMouseMoveTime = 0;
+
+    // Facial switch (plan item B): a long blink or a held open mouth selects the
+    // button under the pointer, through the dwell engine (dwell.fireAt).
+    const FSW = window.Drishti?.facialSwitch;
+    let switchSettings = {
+      switchBlink: settings.switchBlink === true,
+      switchMouth: settings.switchMouth === true,
+      switchOnly: settings.switchOnly === true,
+    };
+    const switchCfg = () => (FSW ? FSW.switchConfig(switchSettings) : { blink: false, mouth: false, dwellFires: true });
+    dwell.dwellFires = switchCfg().dwellFires;
+    const aimHist = []; // recent tracker pointer points the dwell engine used {x, y, t}
+    const AIM_LEAD_MS = 120; // eyelids start closing a moment before both eyes count as closed
+    const AIM_MAX_AGE_MS = 1500; // an older point is not where the user is looking now
+    let eyesShut = false; // long-blink candidate in progress: freeze the gaze pointer
+    let blinkAim = null; // where the pointer was just before the eyes closed
+    let mouthHold = null; // open-mouth build-up 0–1 while in progress
+    const recentAim = (before) => {
+      for (let i = aimHist.length - 1; i >= 0; i--) if (aimHist[i].t <= before) return aimHist[i];
+      return null;
+    };
+    const applyHold = () => dwell.setHold(eyesShut || mouthHold != null, mouthHold);
+    const clearSwitchState = () => {
+      eyesShut = false;
+      blinkAim = null;
+      mouthHold = null;
+      applyHold();
+    };
+    const handleFaceSwitch = (e) => {
+      const now = performance.now();
+      switch (e.type) {
+        case "blink-start": {
+          eyesShut = true;
+          const a = recentAim(now - AIM_LEAD_MS) || aimHist[0] || null;
+          blinkAim = a && now - a.t <= AIM_MAX_AGE_MS ? a : null;
+          applyHold();
+          break;
+        }
+        case "blink-end":
+          eyesShut = false;
+          blinkAim = null;
+          applyHold();
+          break;
+        case "mouth-progress":
+          mouthHold = e.progress;
+          applyHold();
+          break;
+        case "mouth-end":
+          mouthHold = null;
+          applyHold();
+          break;
+        case "fire": {
+          const last = aimHist[aimHist.length - 1];
+          const aim = e.kind === "blink" ? blinkAim : last && now - last.t <= AIM_MAX_AGE_MS ? last : null;
+          const zone = aim ? dwell.fireAt(aim.x, aim.y, { via: e.kind }) : null;
+          console.log(`[Drishti] facial switch: ${e.kind} (${Math.round(e.heldMs)} ms) → ${zone ? zone.id : "no button"}`);
+          if (!zone) {
+            sidebar.toast(e.kind === "blink" ? "😑 Long blink: look at a button first" : "😮 Open mouth: look at a button first", 1800);
+          }
+          break;
+        }
+      }
+    };
 
     // Input driver #1: the mouse. Always on as the fallback (§2 redundancy) — even
     // with gaze enabled, the mouse can still drive the same dwell engine.
@@ -809,7 +921,12 @@
       gaze = new GazeController({
         trackingMode: settings.trackingMode || "gaze",
         smoothing: settings.smoothing || "off",
+        faceSwitch: switchCfg(),
+        onFaceSwitch: handleFaceSwitch,
         onGaze: (x, y, mode) => {
+          // Eyes shut for a possible long blink: these are not gaze predictions. Keep
+          // the pointer where it was (head mode does not use the eyes, so it carries on).
+          if (eyesShut && mode !== "head") return;
           if (DR && mode !== "head") {
             const t = performance.now();
             gazeBuf.push({ x, y, t });
@@ -866,6 +983,8 @@
             sidebar.updateGazeCursor(cursorX, cursorY, true);
 
             dwell.update(smoothedX, smoothedY, mode === "head" ? "head" : "gaze");
+            aimHist.push({ x: smoothedX, y: smoothedY, t: performance.now() });
+            if (aimHist.length > 40) aimHist.shift();
             window.Drishti?.dictationInstance?.updatePointer(cursorX, cursorY);
           } else {
             smoothedX = null;
@@ -908,6 +1027,8 @@
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
           smoothedY = null;
+          aimHist.length = 0;
+          clearSwitchState();
         },
         onRestored: () => {
           // Quick check after reusing a saved calibration: is the user still sitting
@@ -1026,6 +1147,10 @@
           sidebar.setTrackingMode(next.trackingMode);
         }
         if (next && typeof next.smoothing === "string") gaze.setSmoothing(next.smoothing);
+        if (next && ["switchBlink", "switchMouth", "switchOnly"].some((k) => k in next)) {
+          switchSettings = { switchBlink: next.switchBlink === true, switchMouth: next.switchMouth === true, switchOnly: next.switchOnly === true };
+          applySwitch();
+        }
       });
 
       sidebar.onGazeToggle(async () => {
@@ -1079,7 +1204,23 @@
         }
       };
 
-      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG, syncGazeUi, setTracking };
+      // Plan item B: apply the facial-switch settings here, and save them (every tab
+      // follows through storage.onChanged). Returns the effective configuration.
+      function applySwitch() {
+        const c = switchCfg();
+        dwell.dwellFires = c.dwellFires;
+        gaze.setFaceSwitch(c);
+        if (!c.blink && !c.mouth) clearSwitchState();
+        return c;
+      }
+      const setFaceSwitch = (patch) => {
+        switchSettings = { ...switchSettings, ...patch };
+        const c = applySwitch();
+        send(MSG.SET_SETTINGS, { patch }).catch(() => {});
+        return c;
+      };
+
+      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG, syncGazeUi, setTracking, setFaceSwitch, getSwitchSettings: () => ({ ...switchSettings }) };
     } else {
       console.warn("[Drishti] GazeController missing — mouse only (check manifest)");
       window.__drishti = { host, settings, sidebar, dwell, MSG };

@@ -63,5 +63,37 @@
     status("WhatsApp opened in a new tab. Close it without sending if this was just a test.", "ok");
   });
 
+  // --- Facial switch (plan item B): saved on every change ---
+  const sw = { switchBlink: $("switchBlink"), switchMouth: $("switchMouth"), switchOnly: $("switchOnly") };
+  const swStatus = $("switchStatus");
+  function syncSwitchUi() {
+    const any = sw.switchBlink.checked || sw.switchMouth.checked;
+    sw.switchOnly.disabled = !any;
+    if (!any) sw.switchOnly.checked = false; // nothing would select
+  }
+  async function loadSwitch() {
+    try {
+      const s = (await send("drishti:get-settings"))?.settings || {};
+      for (const [k, el] of Object.entries(sw)) el.checked = s[k] === true;
+      syncSwitchUi();
+    } catch (_) { /* the caregiver section shows the error */ }
+  }
+  for (const el of Object.values(sw)) {
+    el.addEventListener("change", async () => {
+      syncSwitchUi();
+      const patch = Object.fromEntries(Object.entries(sw).map(([k, e]) => [k, e.checked]));
+      try {
+        await send("drishti:set-settings", { patch });
+        const on = [patch.switchBlink && "long blink", patch.switchMouth && "open mouth"].filter(Boolean);
+        swStatus.textContent = on.length
+          ? `Saved: ${on.join(" and ")} select${patch.switchOnly ? "; dwell never selects" : ", and dwell still works"}.`
+          : "Saved: dwell only.";
+      } catch (e) {
+        swStatus.textContent = "Couldn't save: " + (e?.message || e);
+      }
+    });
+  }
+
   load();
+  loadSwitch();
 })();

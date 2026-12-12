@@ -28,6 +28,7 @@
   // Calibration maths shared with the content script (src/content/calibration.js,
   // loaded by frame.html before this file).
   const CAL = window.Drishti?.calibration;
+  const FSW = window.Drishti?.facialSwitch; // plan item B: long blink / open mouth switch
   if (!CAL) console.error("[Drishti/frame] calibration.js not loaded — check frame.html");
 
   // --- Private channel to the content script (review problem 3) -------------------
@@ -199,6 +200,9 @@
         Q.frames++; // tracker sampling rate for the HUD (camera frames)
         frameSeq++; // every camera frame gets a number (logged with each sample)
         noteFaceFreshness();
+        // Before this frame's gaze event: a blink that starts now reaches the content
+        // script first, so it can keep the pointer from before the eyes closed.
+        runFaceSwitch();
 
         // Head Motion Mode: 3D head pitch & yaw derived from rigid facial landmarks.
         // Only from a face seen in THIS frame; with no face the pointer stops.
@@ -608,6 +612,13 @@
     frames: 0,        // tracker callbacks since the last tick (→ sampling rate)
     lastTickAt: 0,
     closedSince: [0, 0], // per eye: when it was first seen closed (0 = open)
+    switchFires: [],     // facial-switch fires since the last reading ("blink" / "mouth")
+    // Facial-switch tuning (tracking log): the most-closed eyes and widest mouth seen in
+    // any camera frame since the last reading (a 200 ms snapshot misses short gestures),
+    // and whether the voice detector heard speech in that time.
+    eyeMin: [Infinity, Infinity],
+    mouthMax: -Infinity,
+    speechSeen: false,
     baselineSource: null, // "calibration" | "restored" | "auto" — where the reference pose came from
     baselineAt: null,     // when that reference was made (epoch ms)
   };
@@ -855,6 +866,7 @@
     };
     const earA = ear(159, 145, 33, 133);
     const earB = ear(386, 374, 263, 362);
+    const mar = FSW ? FSW.ratios(positions)?.mar ?? null : null; // mouth openness (facial switch)
 
     // ≈ distance from iris size (needs the refined 478-point mesh with iris landmarks).
     let distanceCm = null;
@@ -870,6 +882,7 @@
     return {
       earA,
       earB,
+      mar,
       distanceCm,
       irisPx, // raw input of the ≈cm estimate (logged so cm can be recomputed)
       vw,
@@ -978,6 +991,9 @@
       precisionPx: CAL ? CAL.typicalStepPx(s2s) : null,
       hz,
       eyeClosedMs: face ? closedMs : null,
+      mar: face?.mar ?? null,
+      switchFires: Q.switchFires.splice(0).join(" "),
+      ...takeSwitchReadings(),
       distanceCm: face?.distanceCm ?? null,
       baseline: Q.baseline,
       calibrating: isCalibrating,
@@ -1003,6 +1019,48 @@
     Q.closedSince = [0, 0];
     Q.s2s = [];
     Q.lastPt = null;
+  }
+
+  // --- Facial switch (plan item B) ------------------------------------------------
+  // One detector per frame document. Fed once per NEW camera frame; its events go to
+  // the content script, which aims and fires (content.js, dwell.js fireAt).
+  const faceSwitch = FSW ? FSW.createDetector() : null;
+  function postSwitchEvents(events) {
+    for (const e of events || []) {
+      post({ evt: "faceSwitch", ...e });
+      if (e.type === "fire") Q.switchFires.push(e.kind); // tracking log: what fired, when
+    }
+  }
+  function runFaceSwitch() {
+    if (!faceSwitch) return;
+    // No face this frame, or calibrating (dots must not be "clicked" by a blink):
+    // anything in progress is closed out without a fire.
+    const pos = FACE.freshThisFrame && !isCalibrating ? wg?.getTracker?.()?.getPositions?.() : null;
+    const r = pos ? FSW.ratios(pos) : null;
+    if (r) { // tracking-log extremes, measured whether or not a switch is on
+      Q.eyeMin = [Math.min(Q.eyeMin[0], r.earA), Math.min(Q.eyeMin[1], r.earB)];
+      Q.mouthMax = Math.max(Q.mouthMax, r.mar);
+    }
+    const on = faceSwitch.enabled;
+    if (!on.blink && !on.mouth) return;
+    postSwitchEvents(faceSwitch.update({ t: performance.now(), earA: r?.earA, earB: r?.earB, mar: r?.mar }));
+  }
+
+  /** Facial-switch readings for one tracking-log row; starts the next window. */
+  function takeSwitchReadings() {
+    const on = faceSwitch?.enabled;
+    const fin = (v) => (Number.isFinite(v) ? v : null);
+    const out = {
+      switchOn: on ? [on.blink && "blink", on.mouth && "mouth"].filter(Boolean).join(" ") : "",
+      eyeMinA: fin(Q.eyeMin[0]),
+      eyeMinB: fin(Q.eyeMin[1]),
+      mouthMax: fin(Q.mouthMax),
+      speech: Q.speechSeen,
+    };
+    Q.eyeMin = [Infinity, Infinity];
+    Q.mouthMax = -Infinity;
+    Q.speechSeen = false;
+    return out;
   }
 
   // --- Head Pose Kinematics (Pitch & Yaw via 3D FaceMesh Landmarks) ---
@@ -1222,6 +1280,10 @@
 
         // Stage 2: Neural VAD threshold (>= 0.65 confidence)
         const isSpeech = gateOpen && (latestVad >= 0.65);
+        if (isSpeech) { // talking never fires the mouth switch
+          faceSwitch?.noteSpeech(performance.now());
+          Q.speechSeen = true;
+        }
 
         // State dispatch: immediate on transition, throttled to ~120ms during continuous speech/silence
         const stateChanged = (isSpeech !== lastReportedSpeech);
@@ -1291,6 +1353,7 @@
 
   function stop() {
     stopQualityLoop();
+    faceSwitch?.reset(); // a new session re-learns the user's open-eye / resting-mouth levels
     calibGen++;
     calibPt = null;
     isCalibrating = false;
@@ -1348,6 +1411,10 @@
         resetQualityBaseline();
         applyHeadNeutral();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
+        break;
+      case "setFaceSwitch":
+        postSwitchEvents(faceSwitch?.setEnabled({ blink: d.blink === true, mouth: d.mouth === true }));
+        console.info(`[Drishti/frame] Facial switch: blink ${d.blink === true ? "on" : "off"}, mouth ${d.mouth === true ? "on" : "off"}`);
         break;
       case "setSmoothing":
         smoothing = CAL ? CAL.smoothingLevel(d.level) : "off";

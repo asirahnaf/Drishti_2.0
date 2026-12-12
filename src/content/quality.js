@@ -168,6 +168,13 @@
     "click_n", "click_err_px", "click_shift_dx", "click_shift_dy", "bubble_px",
     // plan item G: smoothing level and the ridge λ it produced (at the end: old logs still parse)
     "smoothing", "ridge_lambda",
+    // plan item B: mouth openness (inner-lip gap ÷ mouth width) and facial-switch fires
+    // since the previous row ("blink", "mouth", or both), for tuning and the study
+    "mouth_ratio", "switch_fires",
+    // facial-switch tuning: which switches were on, the most-closed eye openness and the
+    // widest mouth seen in any camera frame since the previous row, and whether the
+    // voice detector heard speech then (speech blocks the mouth switch)
+    "switch_on", "eye_a_min", "eye_b_min", "mouth_max", "speech",
   ];
   const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
 
@@ -187,6 +194,9 @@
       num(raw.offsetDx, 1), num(raw.offsetDy, 1), num(raw.modelEpoch, 0), num(raw.measuredPx, 1), raw.measuredSource || "",
       num(raw.clickN, 0), num(raw.clickErrPx, 1), num(raw.clickShiftDx, 1), num(raw.clickShiftDy, 1), num(raw.bubblePx, 0),
       raw.smoothing || "", Number.isFinite(raw.ridgeLambda) ? Number(raw.ridgeLambda.toPrecision(3)) : "",
+      num(raw.mar, 3), raw.switchFires || "",
+      raw.switchOn || "", num(raw.eyeMinA, 3), num(raw.eyeMinB, 3), num(raw.mouthMax, 3),
+      raw.speech == null ? "" : raw.speech ? 1 : 0,
     ];
     return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
   }

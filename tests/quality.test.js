@@ -156,13 +156,37 @@ test("CSV row logs where each frame's time goes (camera fps, loop rate, model co
   assert.equal(blank[CSV_COLUMNS.indexOf("mesh_ms")], "", "not measured → empty, never 0");
 });
 
-test("tracking log: smoothing level and ridge λ at the end", () => {
+test("tracking log: smoothing level and ridge λ after the HUD part 2 columns", () => {
   const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
-  assert.deepEqual(CSV_COLUMNS.slice(-2), ["smoothing", "ridge_lambda"]);
+  const at = CSV_COLUMNS.indexOf("bubble_px");
+  assert.deepEqual(CSV_COLUMNS.slice(at + 1, at + 3), ["smoothing", "ridge_lambda"]);
   const cells = csvRow({ mode: "gaze", faceFound: true, smoothing: "medium", ridgeLambda: 32145.678 }, null).split(",");
   assert.equal(cells.length, CSV_COLUMNS.length);
   assert.equal(cells[CSV_COLUMNS.indexOf("smoothing")], "medium");
   assert.equal(cells[CSV_COLUMNS.indexOf("ridge_lambda")], "32100");
   const blank = csvRow({ mode: "head" }, null).split(",");
   assert.equal(blank[CSV_COLUMNS.indexOf("ridge_lambda")], "");
+});
+
+test("tracking log: mouth ratio and facial-switch fires at the end", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  const at = CSV_COLUMNS.indexOf("mouth_ratio");
+  assert.deepEqual(CSV_COLUMNS.slice(at, at + 2), ["mouth_ratio", "switch_fires"]);
+  const cells = csvRow({ mode: "gaze", faceFound: true, mar: 0.61234, switchFires: "blink mouth" }, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.equal(cells[CSV_COLUMNS.indexOf("mouth_ratio")], "0.612");
+  assert.equal(cells[CSV_COLUMNS.indexOf("switch_fires")], "blink mouth");
+  const blank = csvRow({ mode: "gaze" }, null).split(",");
+  assert.equal(blank[CSV_COLUMNS.indexOf("switch_fires")], "");
+});
+
+test("tracking log: facial-switch tuning columns at the end", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  assert.deepEqual(CSV_COLUMNS.slice(-5), ["switch_on", "eye_a_min", "eye_b_min", "mouth_max", "speech"]);
+  const raw = { mode: "head", faceFound: true, switchOn: "blink mouth", eyeMinA: 0.08123, eyeMinB: 0.2, mouthMax: 0.7777, speech: true };
+  const cells = csvRow(raw, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.deepEqual(cells.slice(-5), ["blink mouth", "0.081", "0.2", "0.778", "1"]);
+  const quiet = csvRow({ mode: "head", speech: false }, null).split(",");
+  assert.deepEqual(quiet.slice(-5), ["", "", "", "", "0"]);
 });

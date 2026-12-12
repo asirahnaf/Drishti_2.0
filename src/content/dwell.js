@@ -69,6 +69,11 @@
       this._challenger = null; // nearer zone waiting to take the lock (sticky buttons)
       this.enterAt = 0; // performance.now() when HOVER began
       this.cooldownUntil = 0;
+      // Facial switch (plan item B):
+      // false = "switch only": for the camera pointer the ring fills and the facial
+      // switch selects. Mouse dwell still fires (sidebar buttons have no click handler).
+      this.dwellFires = true;
+      this._hold = null; // { progress } while a blink/mouth gesture is in progress
 
       this._running = false;
       this._tick = this._tick.bind(this);
@@ -101,6 +106,37 @@
       this._reset(STATE.IDLE);
     }
 
+    /**
+     * Pause dwell timing while a facial-switch gesture is in progress. The button
+     * under the pointer stays highlighted; its ring shows `progress` (the gesture's
+     * own build-up) or, when null, stays where it was. setHold(false) resumes.
+     */
+    setHold(on, progress = null) {
+      this._hold = on ? { progress: Number.isFinite(progress) ? progress : null } : null;
+    }
+
+    /**
+     * Select now at (x, y), for a facial switch: the button whose gaze zone contains
+     * the point fires at once, with the usual cooldown. Uses the plain nearest-button
+     * choice (no sticky challenger): the point is a single deliberate aim.
+     * @returns {object|null} the zone that fired, or null (no button there / cooldown)
+     */
+    fireAt(x, y, { via = "switch", now = performance.now() } = {}) {
+      if (this.state === STATE.COOLDOWN && now < this.cooldownUntil) return null;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const zone = chooseZone(this._gazeCandidates(x, y), null, null, now).zone;
+      if (!zone) return null;
+      log(`[Drishti/dwell] FIRE '${zone.id}' via ${via} at (${x.toFixed(0)}, ${y.toFixed(0)})`);
+      this.onFire(zone, { via });
+      this.state = STATE.COOLDOWN;
+      this.cooldownUntil = now + this.cooldownMs;
+      this.zoneId = null;
+      this._challenger = null;
+      this.progress = 0;
+      this._emit(0);
+      return zone;
+    }
+
     _reset(state) {
       this.state = state;
       this.zoneId = null;
@@ -126,8 +162,16 @@
       }
 
       // 2. Gaze input: Wide 35% horizontal Voronoi acquisition, made sticky
-      const cands = [];
+      // Nearest button by vertical center, but the one being dwelled keeps the lock
+      // unless another is clearly nearer for a moment (see chooseZone).
+      const pick = chooseZone(this._gazeCandidates(x, y), this.zoneId, this._challenger, performance.now());
+      this._challenger = pick.challenger;
+      return pick.zone;
+    }
 
+    /** Buttons whose gaze trigger band contains (x, y), with their vertical distance. */
+    _gazeCandidates(x, y) {
+      const cands = [];
       for (const z of this.zones) {
         const r = z.getRect();
         if (!r) continue;
@@ -142,11 +186,7 @@
           cands.push({ zone: z, distY: Math.abs(y - centerY), height: Math.max(1, r.bottom - r.top) });
         }
       }
-      // Nearest button by vertical center, but the one being dwelled keeps the lock
-      // unless another is clearly nearer for a moment (see chooseZone).
-      const pick = chooseZone(cands, this.zoneId, this._challenger, performance.now());
-      this._challenger = pick.challenger;
-      return pick.zone;
+      return cands;
     }
 
     _tick(now) {
@@ -168,6 +208,18 @@
       const p = this.point;
       const zone = p ? this._zoneAt(p.x, p.y) : null;
 
+      // A facial-switch gesture is in progress: no dwell timing, just show the button.
+      if (this._hold) {
+        if (zone && zone.id !== this.zoneId) {
+          this.zoneId = zone.id;
+          this.state = STATE.HOVER;
+          this.progress = 0;
+        }
+        if (!zone) this.zoneId = null;
+        this._emit(this._hold.progress ?? (zone ? this.progress : 0));
+        return requestAnimationFrame(this._tick);
+      }
+
       if (zone) {
         if (zone.id !== this.zoneId) {
           // Switched to a new zone (logged on transition only, never per frame)
@@ -181,7 +233,10 @@
         // (the user has probably moved on; don't let the old button fire meanwhile).
         if (!this._challenger) this.progress = Math.min(1, this.progress + dt / this.dwellMs);
 
-        if (this.progress >= 1) {
+        if (this.progress >= 1 && !this.dwellFires && this.source !== "mouse") {
+          // "Switch only": the full ring means "ready"; the facial switch selects.
+          this._emit(1);
+        } else if (this.progress >= 1) {
           // FIRE
           log(`[Drishti/dwell] FIRE '${zone.id}'`);
           this.onFire(zone);

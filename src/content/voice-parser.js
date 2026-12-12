@@ -151,7 +151,7 @@
     if (/^(?:help|commands|voice commands|show commands|what can i say)$/.test(text)) {
       return {
         action: "help",
-        toast: "🗣️ Say: 'Scroll down', 'Search [topic]', 'Go to YouTube', 'Next tab', 'Show links', 'Click 3', 'Dictate', 'Read aloud', 'Copy link', 'Send to caregiver'",
+        toast: "🗣️ Say: 'Scroll down', 'Search [topic]', 'Go to YouTube', 'Next tab', 'Show links', 'Click 3', 'Dictate', 'Read aloud', 'Copy link', 'Send to caregiver', 'Blink click on'",
         toastMs: 6000,
       };
     }
@@ -229,6 +229,24 @@
     // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
     const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
     if (smooth) return { action: "smoothing", level: smooth[1] };
+    // Facial switch (plan item B): "blink click on", "turn off mouth click",
+    // "enable long blink select". On/off must be said: a bare "blink click" does nothing.
+    // Speech recognition often hears "mouth" as "mouse" and "blink" as "blinks"/"blank",
+    // and "click" as "clicks"/"clicked"; all of these are accepted.
+    const fsw = text.match(/^(?:(?:turn|switch) (on|off) |(enable|disable) )?(?:the )?(?:long )?(blinks?|blank|(?:open )?(?:mouth|mouse))(?: to)? (?:clicks?|clicked|select|switch|selection)(?: (on|off))?$/);
+    if (fsw) {
+      const before = fsw[1] || (fsw[2] && (fsw[2] === "enable" ? "on" : "off")); // "turn on …"
+      const after = fsw[4]; // "… on"
+      const word = before || after;
+      if (word && !(before && after)) { // said exactly once
+        return { action: "face-switch", kind: /^bl/.test(fsw[3]) ? "blink" : "mouth", on: word === "on" };
+      }
+    }
+    const swMode = text.match(/^(?:use )?(dwell only|switch only|dwell (?:and|plus|with|&) switch)(?: mode)?$/);
+    if (swMode) {
+      const m = swMode[1];
+      return { action: "switch-mode", mode: m === "dwell only" ? "dwell-only" : m === "switch only" ? "switch-only" : "dwell-and-switch" };
+    }
     if (/^(?:check|test|measure)(?: my| the)?(?: tracking| gaze| eye)? accuracy$/.test(text)) {
       return { action: "validate" };
     }

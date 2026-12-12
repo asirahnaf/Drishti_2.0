@@ -291,6 +291,36 @@ check([
   ["search calibration tips", { action: "search", query: "calibration tips" }], // search still wins
 ]);
 
+// --- Facial switch (plan item B) ---------------------------------------------------
+check([
+  ["blink click on", { action: "face-switch", kind: "blink", on: true }],
+  // common speech-recognition mishearings
+  ["mouse click on", { action: "face-switch", kind: "mouth", on: true }],
+  ["mouse click off", { action: "face-switch", kind: "mouth", on: false }],
+  ["blinks click on", { action: "face-switch", kind: "blink", on: true }],
+  ["blank click on", { action: "face-switch", kind: "blink", on: true }],
+  ["blink clicked on", { action: "face-switch", kind: "blink", on: true }],
+  ["mouth clicks off", { action: "face-switch", kind: "mouth", on: false }],
+  ["blink click off", { action: "face-switch", kind: "blink", on: false }],
+  ["turn on blink click", { action: "face-switch", kind: "blink", on: true }],
+  ["long blink select on", { action: "face-switch", kind: "blink", on: true }],
+  ["enable blink to click", { action: "face-switch", kind: "blink", on: true }],
+  ["mouth click on", { action: "face-switch", kind: "mouth", on: true }],
+  ["turn off mouth click", { action: "face-switch", kind: "mouth", on: false }],
+  ["open mouth select on", { action: "face-switch", kind: "mouth", on: true }],
+  ["disable mouth switch", { action: "face-switch", kind: "mouth", on: false }],
+  ["dwell only", { action: "switch-mode", mode: "dwell-only" }],
+  ["switch only", { action: "switch-mode", mode: "switch-only" }],
+  ["use switch only mode", { action: "switch-mode", mode: "switch-only" }],
+  ["dwell and switch", { action: "switch-mode", mode: "dwell-and-switch" }],
+  ["dwell plus switch", { action: "switch-mode", mode: "dwell-and-switch" }],
+  // on/off must be said exactly once; nothing else changes meaning
+  ["blink click", { action: "unrecognized" }],
+  ["turn on blink click on", { action: "unrecognized" }],
+  ["switch to next tab", { action: "tab", op: "next" }],
+  ["search blink click", { action: "search", query: "blink click" }],
+]);
+
 // --- Start dictation --------------------------------------------------------------
 check([
   ["dictate", { action: "dictation-start" }],

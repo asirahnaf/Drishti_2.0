@@ -16,6 +16,7 @@
       "js": [
         "src/content/platform.js",
         "src/content/dwell.js",
+        "src/content/facial-switch.js",
         "src/content/aac.js",
         "src/content/sidebar.js",
         "src/content/calibration.js",

@@ -85,3 +85,68 @@ test("a long stall between frames cannot fire a button in one step", () => {
   eng._tick(5000); // tab was hidden for 4 s
   assert.deepEqual(fired, [], "a paused tab resuming must not count the pause as dwell time");
 });
+
+// --- Facial switch (plan item B): fireAt, setHold, "switch only" ---
+function engine(opts = {}) {
+  globalThis.requestAnimationFrame = () => 0;
+  const { DwellEngine } = require("../src/content/dwell.js");
+  const fired = [];
+  const rect = (top) => ({ left: 900, right: 1000, top, bottom: top + 80 });
+  const eng = new DwellEngine({ dwellMs: 750, cooldownMs: 400, onFire: (z, meta) => fired.push([z.id, meta?.via ?? "dwell"]), ...opts });
+  eng.setZones([{ id: "a", getRect: () => rect(100) }, { id: "b", getRect: () => rect(180) }]);
+  eng._running = true;
+  eng.lastTickTime = 1000;
+  return { eng, fired };
+}
+
+test("fireAt: fires the button at the aimed point at once, then cools down", () => {
+  const { eng, fired } = engine();
+  assert.equal(eng.fireAt(950, 225, { via: "blink", now: 2000 })?.id, "b");
+  assert.deepEqual(fired, [["b", "blink"]]);
+  assert.equal(eng.fireAt(950, 140, { via: "mouth", now: 2100 }), null, "cooldown");
+  eng._tick(2500); // cooldown over
+  assert.equal(eng.fireAt(950, 140, { via: "mouth", now: 2600 })?.id, "a");
+  assert.equal(eng.fireAt(100, 140, { now: 4000 }), null, "far from the sidebar: no button");
+  assert.equal(fired.length, 2);
+});
+
+test("setHold: no dwell timing during a gesture; external progress is shown instead", () => {
+  const states = [];
+  const { eng, fired } = engine({ onState: (s) => states.push(s) });
+  eng.update(950, 140, "gaze");
+  let t = 1000;
+  for (let i = 0; i < 20; i++) eng._tick((t += 16)); // ~320 ms of dwell on A
+  const before = eng.progress;
+  eng.setHold(true); // blink: frozen
+  for (let i = 0; i < 60; i++) eng._tick((t += 16)); // ~1 s: would have fired without the hold
+  assert.deepEqual(fired, []);
+  assert.equal(eng.progress, before);
+  assert.equal(states.at(-1).zoneId, "a");
+  eng.setHold(true, 0.4); // mouth build-up shown on the ring
+  eng._tick((t += 16));
+  assert.equal(states.at(-1).progress, 0.4);
+  eng.setHold(false);
+  for (let i = 0; i < 40; i++) eng._tick((t += 16));
+  assert.deepEqual(fired, [["a", "dwell"]], "dwell resumes after the hold");
+});
+
+test("switch only: the ring fills to 'ready' but dwell never fires", () => {
+  const { eng, fired } = engine();
+  eng.dwellFires = false;
+  eng.update(950, 140, "gaze");
+  let t = 1000;
+  for (let i = 0; i < 120; i++) eng._tick((t += 16)); // ~2 s
+  assert.deepEqual(fired, []);
+  assert.equal(eng.progress, 1);
+  assert.equal(eng.fireAt(950, 140, { via: "blink", now: t })?.id, "a");
+  assert.deepEqual(fired, [["a", "blink"]]);
+});
+
+test("switch only applies to the camera pointer: mouse dwell still fires", () => {
+  const { eng, fired } = engine();
+  eng.dwellFires = false;
+  eng.update(950, 140, "mouse");
+  let t = 1000;
+  for (let i = 0; i < 60; i++) eng._tick((t += 16));
+  assert.deepEqual(fired, [["a", "dwell"]]);
+});

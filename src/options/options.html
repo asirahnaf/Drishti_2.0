@@ -19,6 +19,11 @@
     #status.err { color: #b00020; }
     #status.ok { color: #137333; }
     code { background: #f1f1f1; padding: 1px 6px; border-radius: 4px; }
+    label.check { display: flex; gap: 12px; align-items: flex-start; font-weight: 600; margin-top: 16px; cursor: pointer; }
+    label.check input { width: 26px; height: 26px; margin: 2px 0 0; flex: none; }
+    label.check span { display: block; }
+    label.check small { display: block; font-weight: 400; color: #555; font-size: 16px; }
+    #switchOnly:disabled + span { color: #999; }
   </style>
 </head>
 <body>
@@ -40,6 +45,17 @@
     <button id="test" type="button" class="secondary">Test in WhatsApp</button>
   </div>
   <div id="status" role="status" aria-live="polite"></div>
+
+  <h2>Facial switch</h2>
+  <p>Select a sidebar button without waiting for the dwell ring: look at the button, then make the gesture. Works in Eye Gaze and Head modes. Changes apply at once, in every tab.</p>
+
+  <label class="check"><input id="switchBlink" type="checkbox" />
+    <span>Long blink selects<small>Close both eyes for about a second, then open them. Normal blinks and resting your eyes (over 2 s) are ignored.</small></span></label>
+  <label class="check"><input id="switchMouth" type="checkbox" />
+    <span>Open mouth selects<small>Open your mouth wide for about half a second. Talking is ignored.</small></span></label>
+  <label class="check"><input id="switchOnly" type="checkbox" />
+    <span>Switch only (gaze/head dwell never selects)<small>The ring still fills to show the button is ready; only the switch selects. The mouse still selects by dwell. Needs at least one switch on.</small></span></label>
+  <div id="switchStatus" role="status" aria-live="polite" class="hint"></div>
 
   <script src="../content/share.js"></script>
   <script src="options.js"></script>

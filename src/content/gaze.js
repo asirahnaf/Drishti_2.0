@@ -141,8 +141,11 @@
      * @param {(info:object)=>void} [opts.onRestored] a saved calibration was reused on this page
      * @param {()=>void} [opts.onPointerStop] the tracker stopped driving the pointer (face lost,
      *   tracking off, calibration/accuracy overlay open): drop its last point so nothing dwells
+     * @param {{blink?:boolean, mouth?:boolean}} [opts.faceSwitch] plan item B: which facial
+     *   switches act (long blink, held open mouth); both off by default
+     * @param {(e:object)=>void} [opts.onFaceSwitch] a facial-switch event (see facial-switch.js)
      */
-    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", toast }) {
+    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", faceSwitch = null, onFaceSwitch, toast }) {
       this.onGaze = onGaze || (() => {});
       this.onQuality = onQuality || (() => {});
       this.onValidation = onValidation || (() => {});
@@ -170,6 +173,9 @@
       this.trackingMode = trackingMode; // "gaze" or "head"
       // Plan item G: WebGazer ridge smoothing level (off / low / medium / high).
       this.smoothing = CAL ? CAL.smoothingLevel(smoothing) : "off";
+      // Plan item B: facial switch (long blink / held open mouth = select now).
+      this.faceSwitch = { blink: faceSwitch?.blink === true, mouth: faceSwitch?.mouth === true };
+      this.onFaceSwitch = onFaceSwitch || (() => {});
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
       this.lastRawX = window.innerWidth / 2;
@@ -310,6 +316,10 @@
           if (this._valDist && this._valDistOn && Number.isFinite(d.distanceCm)) this._valDist.push(d.distanceCm);
           if (this.running) this.onQuality(d);
           break;
+        case "faceSwitch":
+          // Long blink / open mouth events; never during calibration or the accuracy dots.
+          if (this.running && !this._isCalibrating) this.onFaceSwitch(d);
+          break;
         case "audioState":
           if (this.onAudioState) {
             this.onAudioState(d);
@@ -399,6 +409,7 @@
       // Configure tracking mode and smoothing in the frame
       this._post("setTrackingMode", { mode: this.trackingMode });
       this._post("setSmoothing", { level: this.smoothing });
+      this._post("setFaceSwitch", this.faceSwitch);
 
       // Kick off WebGazer in the frame. The camera preview only shows during calibration.
       const outcome = await new Promise((resolve) => {
@@ -543,6 +554,18 @@
       this.modelEpoch++;
       this.lastAccuracy = null;
       this._post("setSmoothing", { level: next });
+      return true;
+    }
+
+    /**
+     * Plan item B: which facial switches act. Takes effect on the next camera frame.
+     * @returns {boolean} true if anything changed
+     */
+    setFaceSwitch({ blink, mouth } = {}) {
+      const next = { blink: blink === true, mouth: mouth === true };
+      if (next.blink === this.faceSwitch.blink && next.mouth === this.faceSwitch.mouth) return false;
+      this.faceSwitch = next;
+      this._post("setFaceSwitch", next);
       return true;
     }
 

@@ -177,6 +177,15 @@ flowchart TD
 - **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. Above 70 px the HUD shows *"Pointer is noisy"*. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
 
+### 12. Facial Switch: Long Blink / Open Mouth = Select ([`facial-switch.js`](src/content/facial-switch.js), [`frame.js`](src/gaze/frame.js), [`dwell.js`](src/content/dwell.js))
+- An alternative to waiting for the dwell ring: look at a sidebar button, then **close both eyes for about a second and open them** (long blink), or **open the mouth wide for about half a second**. Works in Eye Gaze and Head modes. **Off by default.**
+- Turn on by voice (*"blink click on"*, *"mouth click on"*, *"… off"*) or on the settings page (right-click the Drishti icon → Options). *"Switch only"* stops gaze/head dwell from selecting (the ring still fills to show the button is ready; mouse dwell keeps working); *"dwell and switch"* allows both; *"dwell only"* turns the switches off.
+- Uses the FaceMesh landmarks the tracker already computes (no new model): eye aspect ratio for each eye, and inner-lip gap ÷ mouth width.
+- **What never fires:** natural blinks (0.1–0.4 s); resting the eyes (> 2 s); one eye closed; talking (brief openings are too short, and any opening while the voice detector hears speech is ignored); anything during calibration or the accuracy dots; a second fire within 1 s. A gesture must be seen in at least 2 camera frames, so it also works on a slow (~5 Hz) tracker.
+- **Per-person levels:** "closed" is below half of the user's own typical open-eye level; "open mouth" is well above their own resting level, so narrow eyes or a slightly open resting mouth don't misfire.
+- **Aim:** while the eyes are shut the gaze pointer is frozen (closed-eye predictions are not gaze), and the long blink selects the button the pointer was on just before the eyes closed. A held open mouth shows its build-up on the button's ring.
+- Logged for the measurement phase: tracking log columns `mouth_ratio` and `switch_fires`.
+
 ---
 
 ## Keyboard Shortcuts
@@ -229,7 +238,8 @@ src/
 │   └── service-worker.js         Message router, storage, tab navigation & screenshot capture
 ├── content/
 │   ├── platform.js               Cross-browser `chrome`/`browser` handle & shared settings
-│   ├── dwell.js                  Dwell state machine (IDLE → HOVER → CONFIRM → FIRE)
+│   ├── dwell.js                  Dwell state machine (IDLE → HOVER → CONFIRM → FIRE); fireAt() for the facial switch
+│   ├── facial-switch.js          Long-blink / open-mouth switch detector (pure, unit-tested)
 │   ├── aac.js                    AAC Quick-Reply Speech dock & laptop audio announcements
 │   ├── sidebar.js                Shadow-DOM sidebar UI, wide hitboxes, Gaze/Voice toggles
 │   ├── calibration.js            Calibration & validation maths (shared with the gaze frame)
@@ -245,7 +255,7 @@ src/
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Drishti settings page: caregiver name & WhatsApp number
+│   ├── options.html              Drishti settings page: caregiver name & WhatsApp number, facial switch
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers
