@@ -24,6 +24,7 @@
     NAVIGATE: "drishti:navigate",
     TAB: "drishti:tab", // must match service-worker.js MSG.TAB
     SAVE_FILE: "drishti:save-file", // CSV export (tracking log)
+    OPEN_OPTIONS: "drishti:open-options", // voice "caregiver settings"
   };
 
   const HOST_ID = "drishti-host";
@@ -106,25 +107,44 @@
     sidebar.toast("Reading aloud… (say \"stop reading\" to stop)");
   }
 
-  // Share/copy the current page link (voice "share" / "copy link"). DOM-independent: navigator.share
-  // where available (mobile/secure contexts), else clipboard, else a prompt.
-  async function shareLink(sidebar) {
-    const url = location.href;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: document.title, url });
-        sidebar.toast("Share dialog opened");
-        return;
+  // Share the current page link (src/content/share.js). "share" / Alt+S try the
+  // share sheet, then copy; "copy link" only copies.
+  const toastOf = (sidebar) => (msg, ms) => sidebar.toast(msg, ms);
+  function shareLink(sidebar) {
+    const S = window.Drishti?.share;
+    if (S) S.shareLink(toastOf(sidebar));
+  }
+  function copyLink(sidebar) {
+    const S = window.Drishti?.share;
+    if (S) S.copyLink(toastOf(sidebar));
+  }
+
+  // "send to caregiver": open WhatsApp in a new tab with the page title + link
+  // already typed. With a saved number (Drishti settings) it opens that chat; with
+  // none (or "share on WhatsApp") WhatsApp asks for the contact. The user presses
+  // Send. Nothing is sent automatically.
+  async function sendToCaregiver(sidebar, { pick = false } = {}) {
+    const S = window.Drishti?.share;
+    if (!S) return;
+    let phone = "";
+    let name = "";
+    if (!pick) {
+      try {
+        const r = await send(MSG.GET_SETTINGS);
+        phone = r?.settings?.caregiverPhone || "";
+        name = r?.settings?.caregiverName || "";
+      } catch (e) {
+        // no settings → contact picker
       }
-    } catch (e) {
-      // user cancelled the native share sheet — fall through to copy
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      sidebar.toast("Link copied to clipboard");
-    } catch (e) {
-      sidebar.toast("Copy this link: " + url, 6000);
-    }
+    const url = S.whatsappUrl(phone, S.shareMessage(document.title, location.href));
+    if (phone) sidebar.toast(`💬 Opening WhatsApp for ${name || "your caregiver"} — check the message, then Send`, 2500);
+    else if (pick) sidebar.toast("💬 Opening WhatsApp — pick a contact, then Send", 2500);
+    else sidebar.toast("💬 No caregiver number saved — pick a contact in WhatsApp. Say \"caregiver settings\" to save one.", 4500);
+    // Brief pause so the toast is seen before the new tab takes focus.
+    await new Promise((r) => setTimeout(r, phone || pick ? 1200 : 2500));
+    const res = await send(MSG.TAB, { op: "new", url }).catch(() => null);
+    if (!res?.ok) sidebar.toast("Couldn't open WhatsApp: " + (res?.error || "no reply"), 3000);
   }
 
   // Voice "like": press the like button of the current item (e.g. the YouTube video)
@@ -494,6 +514,15 @@
       case "share":
         shareLink(sidebar);
         break;
+      case "copy-link":
+        copyLink(sidebar);
+        break;
+      case "caregiver":
+        sendToCaregiver(sidebar, { pick: !!cmd.pick });
+        break;
+      case "open-settings":
+        send(MSG.OPEN_OPTIONS).catch(() => sidebar.toast("Couldn't open Drishti settings"));
+        break;
       case "like":
         likeCurrentItem(sidebar);
         break;
@@ -624,6 +653,15 @@
         sidebar.toast(changed
           ? `〰️ Smoothing: ${g.smoothing}. Say "check accuracy" to measure it`
           : `〰️ Smoothing is already ${g.smoothing}`, 3500);
+        break;
+      }
+      case "tracking": {
+        const setTracking = window.__drishti?.setTracking;
+        if (!setTracking) {
+          sidebar.toast("Camera tracking is unavailable on this page — mouse still works", 3500);
+          break;
+        }
+        setTracking(cmd.op === "on", cmd.mode);
         break;
       }
       case "set-tracking-mode": {
@@ -1006,7 +1044,42 @@
           gazeBusy = false;
         }
       });
-      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG, syncGazeUi };
+
+      // Voice "gaze on" / "head on" / "tracking off". Same path as the sidebar Gaze
+      // toggle (amber "starting" state, saved choice, auto-resume behave the same).
+      // mode: which tracking to start (omitted = keep the current mode).
+      const setTracking = async (on, mode) => {
+        if (gazeBusy) {
+          sidebar.toast("Camera is starting… one moment", 2000);
+          return;
+        }
+        const switching = mode && mode !== gaze.trackingMode;
+        if (switching) {
+          gaze.setTrackingMode(mode);
+          sidebar.setTrackingMode(mode);
+          send(MSG.SET_SETTINGS, { patch: { trackingMode: mode } }).catch(() => {});
+        }
+        if (on === gaze.running) {
+          if (!on) sidebar.toast("Tracking is already off", 2500);
+          else if (switching) sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+          else sidebar.toast(gaze.trackingMode === "head" ? "👤 Head tracking is already on" : "👁️ Gaze is already on", 2500);
+          return;
+        }
+        gazeBusy = true;
+        try {
+          if (on) {
+            sidebar.setGazeStarting();
+            syncGazeUi(await gaze.enable(), { persist: true });
+          } else {
+            await gaze.disable();
+            syncGazeUi(false, { persist: true });
+          }
+        } finally {
+          gazeBusy = false;
+        }
+      };
+
+      window.__drishti = { host, settings, sidebar, dwell, gaze, MSG, syncGazeUi, setTracking };
     } else {
       console.warn("[Drishti] GazeController missing — mouse only (check manifest)");
       window.__drishti = { host, settings, sidebar, dwell, MSG };
@@ -1187,6 +1260,15 @@
         }
       });
     }
+
+    // Quick keyboard shortcut Alt+S to share the page. A key press lets the browser
+    // open the share sheet (voice cannot); if it can't, the link is copied.
+    window.addEventListener("keydown", (e) => {
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        shareLink(sidebar);
+      }
+    });
   }
 
   if (document.readyState === "loading") {

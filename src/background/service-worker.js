@@ -20,6 +20,7 @@ const MSG = {
   WHOAMI: "drishti:whoami", // gaze frame asks which tab it is in, to open its private port
   TAB: "drishti:tab", // voice tab control: next / prev / goto / new / close
   SAVE_FILE: "drishti:save-file", // save a text file (tracking-log CSV) to Downloads
+  OPEN_OPTIONS: "drishti:open-options", // voice "caregiver settings" → options page
 };
 
 const MAX_DATA_URL = 2_000_000; // Chrome's URL length limit is 2 MB
@@ -73,6 +74,8 @@ const DEFAULT_SETTINGS = {
   voiceEnabled: false,
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
   smoothing: "off", // gaze smoothing (WebGazer ridge λ): off / low / medium / high (plan item G)
+  caregiverName: "", // "send to caregiver" (set on the options page)
+  caregiverPhone: "", // international digits only, e.g. 8801712345678; "" = pick a contact
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)
 };
 
@@ -129,6 +132,12 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
       return true;
     }
+
+    case MSG.OPEN_OPTIONS:
+      Promise.resolve(ext.runtime.openOptionsPage())
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
 
     case MSG.WHOAMI:
       sendResponse({ ok: true, tabId: tabId ?? null, frameId: sender.frameId });

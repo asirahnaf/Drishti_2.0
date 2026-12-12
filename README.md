@@ -137,7 +137,11 @@ flowchart TD
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
-- Copying or sharing the page link is available by voice (*"share"* / *"copy link"*).
+- Sharing the page link is available by voice and keyboard (no sidebar button), via [`share.js`](src/content/share.js):
+  - *"Copy link"* copies the page link to the clipboard.
+  - *"Share"* or `Alt + S` opens the browser's share window, else copies the link. Browsers open the share window only after a real key press or click, so by voice it usually copies.
+  - *"Send to caregiver"* opens WhatsApp Web in a new tab with the page title and link already typed in a chat to the caregiver's saved number; someone still presses **Send**. *"Share on WhatsApp"* lets you pick the contact instead.
+  - *"Caregiver settings"* opens the Drishti settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
@@ -161,6 +165,7 @@ flowchart TD
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
+- **Voice On / Off:** *"Eye tracking on"* / *"Head tracking on"* start the camera in that mode (switching mode if needed), *"Turn on camera"* starts it in the current mode, and *"Stop tracking"* / *"Camera off"* stops it. Same path as the Gaze toggle (amber "starting" state, saved choice).
 
 ### 10. Instant Posture Re-Centering (Opentrack Zero) ([`voice.js`](src/content/voice.js), [`gaze.js`](src/content/gaze.js))
 - **1-Second Drift Reset:** When adjusting chair position, slumping, or turning, saying **"Center"** or **"Recenter"** (or pressing `Alt + C`) instantly re-zeros the baseline origin:
@@ -185,6 +190,7 @@ flowchart TD
 | `Alt + A` | Toggle AAC Quick Talk Speech Drawer |
 | `Alt + D` | Toggle Voice Dictation on currently focused text field |
 | `Alt + H` | Show / hide the tracking-quality HUD |
+| `Alt + S` | Share the page link (share window, else copy to clipboard) |
 
 ---
 
@@ -207,6 +213,8 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
+   - *"Head tracking on"* / *"Stop tracking"* → starts / stops the camera.
+   - *"Copy link"* or *"Send to caregiver"* → copies the link, or opens WhatsApp with it.
 4. **AAC Quick Talk:** Dwell on the big **"Quick Talk"** button (gaze or mouse pointer), press `Alt + A`, or say *"Quick talk"* to open the phrase drawer and dwell on any phrase to speak it aloud.
 
 ---
@@ -234,7 +242,11 @@ src/
 │   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
 │   ├── hud.js                    Tracking-quality HUD card
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
+│   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
+├── options/
+│   ├── options.html              Drishti settings page: caregiver name & WhatsApp number
+│   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers
 │   ├── preload.js                Shims loaded before WebGazer

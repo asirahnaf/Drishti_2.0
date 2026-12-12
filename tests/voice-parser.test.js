@@ -99,6 +99,32 @@ check([
   ["use eye", { action: "set-tracking-mode", mode: "gaze" }],
 ]);
 
+// --- Tracking on / off by voice (plan item D) ---------------------------------
+check([
+  ["gaze on", { action: "tracking", op: "on", mode: "gaze" }],
+  ["turn on gaze", { action: "tracking", op: "on", mode: "gaze" }],
+  ["start eye tracking", { action: "tracking", op: "on", mode: "gaze" }],
+  ["eye tracking on", { action: "tracking", op: "on", mode: "gaze" }],
+  ["head on", { action: "tracking", op: "on", mode: "head" }],
+  ["head tracking on", { action: "tracking", op: "on", mode: "head" }], // not just a mode switch
+  ["start head tracking", { action: "tracking", op: "on", mode: "head" }],
+  ["switch on head motion", { action: "tracking", op: "on", mode: "head" }],
+  ["tracking on", { action: "tracking", op: "on", mode: undefined }],
+  ["start tracking", { action: "tracking", op: "on", mode: undefined }],
+  ["camera on", { action: "tracking", op: "on", mode: undefined }],
+  ["tracking off", { action: "tracking", op: "off" }],
+  ["gaze off", { action: "tracking", op: "off" }],
+  ["stop tracking", { action: "tracking", op: "off" }],
+  ["camera off", { action: "tracking", op: "off" }],
+  ["turn off the camera", { action: "tracking", op: "off" }],
+  ["head tracking off", { action: "tracking", op: "off" }],
+  ["stop eye tracking", { action: "tracking", op: "off" }],
+  ["stop", { action: "stop-audio" }],                       // unchanged
+  ["stop reading", { action: "stop-audio" }],               // unchanged
+  ["head mode", { action: "set-tracking-mode", mode: "head" }], // mode switch only, unchanged
+  ["show tracking", { action: "hud" }],                     // unchanged
+]);
+
 // --- History / page -----------------------------------------------------------
 check([
   ["go back", { action: "history-back" }],
@@ -125,7 +151,33 @@ check([
   ["capture", { action: "screenshot" }],
   ["share", { action: "share" }],
   ["share this page", { action: "share" }],
-  ["copy link", { action: "share" }],
+  ["share the link", { action: "share" }],
+  ["copy link", { action: "copy-link" }],
+  ["copy the link", { action: "copy-link" }],
+  ["please copy this link", { action: "copy-link" }],
+  ["copy the page url", { action: "copy-link" }],
+  ["send to caregiver", { action: "caregiver", pick: undefined }],
+  ["send this to my caregiver", { action: "caregiver", pick: undefined }],
+  ["share with care giver", { action: "caregiver", pick: undefined }],
+  ["whatsapp my carer", { action: "caregiver", pick: undefined }],
+  ["message the caretaker", { action: "caregiver", pick: undefined }],
+  ["share on whatsapp", { action: "caregiver", pick: true }],
+  ["send this via whats app", { action: "caregiver", pick: true }],
+  ["whatsapp this", { action: "caregiver", pick: true }],
+  ["caregiver settings", { action: "open-settings" }],
+  ["open caregiver number", { action: "open-settings" }],
+  ["open drishti settings", { action: "open-settings" }],
+  ["settings", { action: "open-settings" }],
+  // what speech recognition actually returns (singular, possessive, "options")
+  ["caregiver setting", { action: "open-settings" }],
+  ["open caregiver's settings", { action: "open-settings" }],
+  ["care giver setting", { action: "open-settings" }],
+  ["caregiver options", { action: "open-settings" }],
+  ["show caregiver number", { action: "open-settings" }],
+  ["caregiver phone number", { action: "open-settings" }],
+  ["open drishti options", { action: "open-settings" }],
+  ["open settings page", { action: "open-settings" }],
+  ["setting", { action: "open-settings" }],
   ["like", { action: "like" }],
   ["like this video", { action: "like" }],
   ["thumbs up", { action: "like" }],
