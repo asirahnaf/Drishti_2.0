@@ -236,6 +236,7 @@
     "distance_cm", "distance_source", "px_per_cm", "bad_dots", "redone", "recenter_dx", "recenter_dy",
     ...DOT_COLS("px"), ...DOT_COLS("n"),
     "uncertainty_px", "uncertainty_deg", "reliable_dots", "sample_hz",
+    "smoothing", // plan item G: which smoothing level the run used (added at the end: old logs still parse)
   ];
   function validationCsvHeader() {
     return VALIDATION_CSV_COLUMNS.join(",");
@@ -245,7 +246,7 @@
    * @param {string} o.kind "calibration" | "calibration-pre-redo" | "check"
    * @param {{kind:string, id?:number, ageMin?:number}} [o.calibSource] fresh | restored | none
    */
-  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null } = {}) {
+  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null, smoothing = "" } = {}) {
     const v = (x) => (x == null ? "" : x);
     const per = [0, 1, 2, 3, 4].map((i) => rep.perDot?.[i]);
     return [
@@ -257,6 +258,7 @@
       Number.isFinite(recenter?.dy) ? Math.round(recenter.dy * 10) / 10 : 0,
       ...per.map((d) => v(d?.accuracyPx)), ...per.map((d) => (d ? d.n : 0)),
       v(rep.uncertaintyPx), v(rep.uncertaintyDeg), v(rep.reliableDots), v(rep.sampleHz),
+      smoothing || "",
     ].join(",");
   }
 
@@ -292,6 +294,96 @@
     return 1.2 * median;
   }
 
+  // --- Smoothing (plan item G): WebGazer's ridge regularisation ---------------------
+  // WebGazer fits screen x/y from 120 eye-image pixel values (0–255) by ridge
+  // regression: (XᵀX + λI)⁻¹ Xᵀy, recomputed on every prediction. Its λ is 1e-5,
+  // i.e. none, so pixel noise passes straight into the pointer (jitter). XᵀX's
+  // diagonal is ~150 samples × ~2·10⁴ ≈ 3·10⁶, so a FIXED λ such as 1e-3 would do
+  // nothing: each level is a fraction α of the data's own mean diagonal instead.
+  // Larger α = steadier pointer, but too much shrinks predictions (an offset).
+  const SMOOTHING_LEVELS = { off: 0, low: 0.001, medium: 0.01, high: 0.1 };
+  const DEFAULT_SMOOTHING = "off";
+  const WEBGAZER_RIDGE = 1e-5;
+  function smoothingLevel(level) {
+    return Object.prototype.hasOwnProperty.call(SMOOTHING_LEVELS, level) ? level : DEFAULT_SMOOTHING;
+  }
+  /** λ for a feature matrix (array of rows): α × mean diagonal of XᵀX; "off" → WebGazer's 1e-5. */
+  function ridgeLambda(rows, level) {
+    const alpha = SMOOTHING_LEVELS[smoothingLevel(level)];
+    if (!alpha || !rows || !rows.length || !rows[0]?.length) return WEBGAZER_RIDGE;
+    let sum = 0;
+    for (const r of rows) for (let j = 0; j < r.length; j++) sum += r[j] * r[j];
+    const meanDiag = sum / rows[0].length;
+    return Math.max(WEBGAZER_RIDGE, alpha * meanDiag);
+  }
+
+  /**
+   * Ridge weights for each target column: w = (XᵀX + λI)⁻¹ Xᵀy, solved ONCE per data
+   * change instead of on every camera frame (WebGazer's RidgeReg.predict re-solves both
+   * x and y each time). The arithmetic is WebGazer's own (vendor webgazer.js: IW.ridge,
+   * mat.mult, mat.LUDecomposition), step for step in the same order, so the weights,
+   * and therefore the predictions, come out bit-identical. Both columns share one LU
+   * factorisation; each column's substitution is independent, so that changes nothing.
+   * @param {number[][]} rows    feature rows (X), all the same length
+   * @param {Array<Array<number|number[]>>} targets  one array per output, each value
+   *        a number or a 1-element row ([x], as WebGazer stores screen positions)
+   * @returns {number[][]} one weight vector per target
+   */
+  function ridgeWeights(rows, targets, lambda) {
+    const n = rows.length, f = rows[0].length, t = targets.length;
+    // XᵀX + λI and Xᵀy, each sum accumulated over the rows in order (as mat.mult does).
+    const A = new Array(f);
+    for (let i = 0; i < f; i++) {
+      A[i] = new Array(f);
+      for (let j = 0; j < f; j++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) s += rows[k][i] * rows[k][j];
+        A[i][j] = s;
+      }
+    }
+    for (let i = 0; i < f; i++) A[i][i] = A[i][i] + lambda;
+    const B = new Array(f);
+    for (let i = 0; i < f; i++) {
+      B[i] = new Array(t);
+      for (let c = 0; c < t; c++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) { const y = targets[c][k]; s += rows[k][i] * (Array.isArray(y) ? y[0] : y); }
+        B[i][c] = s;
+      }
+    }
+    // LU decomposition with partial pivoting (mat.LUDecomposition, square case).
+    const LU = A; // A is ours; factorise in place
+    const piv = new Array(f);
+    for (let i = 0; i < f; i++) piv[i] = i;
+    const col = new Array(f);
+    for (let j = 0; j < f; j++) {
+      for (let i = 0; i < f; i++) col[i] = LU[i][j];
+      for (let i = 0; i < f; i++) {
+        const row = LU[i];
+        const kmax = Math.min(i, j);
+        let s = 0;
+        for (let k = 0; k < kmax; k++) s += row[k] * col[k];
+        row[j] = col[i] -= s;
+      }
+      let p = j;
+      for (let i = j + 1; i < f; i++) if (Math.abs(col[i]) > Math.abs(col[p])) p = i;
+      if (p !== j) {
+        const tmp = LU[p]; LU[p] = LU[j]; LU[j] = tmp; // whole-row swap = WebGazer's element swap
+        const q = piv[p]; piv[p] = piv[j]; piv[j] = q;
+      }
+      if (LU[j][j] !== 0) for (let i = j + 1; i < f; i++) LU[i][j] /= LU[j][j];
+    }
+    const X = piv.map((r) => B[r].slice());
+    for (let k = 0; k < f; k++) {
+      for (let i = k + 1; i < f; i++) for (let c = 0; c < t; c++) X[i][c] -= X[k][c] * LU[i][k];
+    }
+    for (let k = f - 1; k >= 0; k--) {
+      for (let c = 0; c < t; c++) X[k][c] /= LU[k][k];
+      for (let i = 0; i < k; i++) for (let c = 0; c < t; c++) X[i][c] -= X[k][c] * LU[i][k];
+    }
+    return Array.from({ length: t }, (_, c) => X.map((r) => r[c]));
+  }
+
   const api = {
     CALIB_POINTS, VALIDATION_POINTS, DATA_WINDOW, SAMPLES_PER_POINT, MAX_REDO_POINTS,
     SETTLE_MS, STRICT_MS, VALIDATE_SETTLE_MS, VALIDATE_COLLECT_MS, HEAD_VALIDATE_SETTLE_MS,
@@ -299,6 +391,7 @@
     STORE_VERSION, MAX_AGE_MS, PX_PER_CM, DEFAULT_DISTANCE_CM, GRADE_DEG, MIN_VALID_DOTS, VALIDATION_JITTER,
     summarizeDot, collectDone, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
     poseMoved, typicalStepPx, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
+    SMOOTHING_LEVELS, DEFAULT_SMOOTHING, WEBGAZER_RIDGE, smoothingLevel, ridgeLambda, ridgeWeights,
   };
   NS.calibration = api;
 

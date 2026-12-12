@@ -155,3 +155,14 @@ test("CSV row logs where each frame's time goes (camera fps, loop rate, model co
   const blank = csvRow({ ...good }, assessQuality(good)).split(",");
   assert.equal(blank[CSV_COLUMNS.indexOf("mesh_ms")], "", "not measured → empty, never 0");
 });
+
+test("tracking log: smoothing level and ridge λ at the end", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  assert.deepEqual(CSV_COLUMNS.slice(-2), ["smoothing", "ridge_lambda"]);
+  const cells = csvRow({ mode: "gaze", faceFound: true, smoothing: "medium", ridgeLambda: 32145.678 }, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.equal(cells[CSV_COLUMNS.indexOf("smoothing")], "medium");
+  assert.equal(cells[CSV_COLUMNS.indexOf("ridge_lambda")], "32100");
+  const blank = csvRow({ mode: "head" }, null).split(",");
+  assert.equal(blank[CSV_COLUMNS.indexOf("ridge_lambda")], "");
+});

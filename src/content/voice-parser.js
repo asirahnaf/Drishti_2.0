@@ -226,6 +226,9 @@
     if (/^(?:touch ?up(?: calibration| gaze| tracking)?|quick (?:calibrate|calibration|fix)|(?:fix|correct) (?:the )?drift)$/.test(text)) {
       return { action: "touch-up" };
     }
+    // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
+    const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
+    if (smooth) return { action: "smoothing", level: smooth[1] };
     if (/^(?:check|test|measure)(?: my| the)?(?: tracking| gaze| eye)? accuracy$/.test(text)) {
       return { action: "validate" };
     }

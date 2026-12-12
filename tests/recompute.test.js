@@ -143,7 +143,9 @@ test("upgrading 'unreliable' to a grade, or shrinking the ±, is caught", () => 
 
 test("logs from before the ± columns are still checked (with the earlier rule)", () => {
   const { samples, accuracy } = csvs([honest()]);
-  const lines = accuracy.split("\r\n").map((l) => l.split(",").slice(0, -4).join(","));
+  // An old log ends just before the ± columns (newer columns are appended after them).
+  const cut = accuracy.split("\r\n")[0].split(",").indexOf("uncertainty_px");
+  const lines = accuracy.split("\r\n").map((l) => l.split(",").slice(0, cut).join(","));
   const res = recompute(samples, lines.join("\r\n"));
   assert.equal(res.ok, true, JSON.stringify(res.runs));
 });
