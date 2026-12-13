@@ -20,6 +20,17 @@
 
   const STATE = { IDLE: "IDLE", HOVER: "HOVER", COOLDOWN: "COOLDOWN" };
 
+  // User-adjustable dwell time (Tara settings page, or voice "dwell slower/faster").
+  // Default 750 ms; the range covers fast experienced users up to tremor / shaky pointers.
+  const DWELL_RANGE = { min: 500, max: 2000, def: 750, voiceStep: 250 };
+
+  /** A dwell time in ms, clamped to DWELL_RANGE and rounded to 10 ms; junk → the default. */
+  function clampDwellMs(v) {
+    const n = Number(v);
+    if (v === null || v === "" || !Number.isFinite(n)) return DWELL_RANGE.def;
+    return Math.round(Math.min(DWELL_RANGE.max, Math.max(DWELL_RANGE.min, n)) / 10) * 10;
+  }
+
   // Sticky buttons (review problem 6). Gaze and head pointers jitter; without this,
   // a pointer on the border between two buttons flips between them and the dwell
   // ring restarts from 0 on every flip. The button being dwelled keeps the lock
@@ -57,7 +68,7 @@
      * @param {(zone:object)=>void} opts.onFire   called once when a zone fires
      */
     constructor({ dwellMs = 750, cooldownMs = 400, onState, onFire }) {
-      this.dwellMs = dwellMs;
+      this.dwellMs = clampDwellMs(dwellMs);
       this.cooldownMs = cooldownMs;
       this.onState = onState || (() => {});
       this.onFire = onFire || (() => {});
@@ -76,6 +87,15 @@
 
     setZones(zones) {
       this.zones = zones;
+    }
+
+    /**
+     * Change the dwell time live. Progress is a 0–1 fraction, so a dwell already under
+     * way simply continues at the new speed. Returns the time actually applied.
+     */
+    setDwellMs(ms) {
+      this.dwellMs = clampDwellMs(ms);
+      return this.dwellMs;
     }
 
     /** Feed a viewport point (mouse now, gaze later). */
@@ -218,6 +238,8 @@
 
   NS.DwellEngine = DwellEngine;
   NS.DWELL_STATE = STATE;
+  NS.DWELL_RANGE = DWELL_RANGE;
+  NS.clampDwellMs = clampDwellMs;
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine };
+  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine, DWELL_RANGE, clampDwellMs };
 })();

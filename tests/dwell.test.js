@@ -6,7 +6,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { chooseZone } = require("../src/content/dwell.js");
+const { chooseZone, DwellEngine, DWELL_RANGE, clampDwellMs } = require("../src/content/dwell.js");
 
 const A = { id: "a" }, B = { id: "b" };
 const H = 80; // button height
@@ -84,4 +84,28 @@ test("a long stall between frames cannot fire a button in one step", () => {
   eng._tick(1016);
   eng._tick(5000); // tab was hidden for 4 s
   assert.deepEqual(fired, [], "a paused tab resuming must not count the pause as dwell time");
+});
+
+// --- Adjustable dwell time (settings slider / voice "dwell slower|faster") -------
+
+test("clampDwellMs keeps values inside 0.5–2.0 s and rounds to 10 ms", () => {
+  assert.equal(clampDwellMs(750), 750);
+  assert.equal(clampDwellMs("1200"), 1200); // slider values arrive as strings
+  assert.equal(clampDwellMs(100), DWELL_RANGE.min);
+  assert.equal(clampDwellMs(99999), DWELL_RANGE.max);
+  assert.equal(clampDwellMs(1234), 1230);
+});
+
+test("clampDwellMs: junk falls back to the 750 ms default", () => {
+  for (const v of [undefined, null, "", "abc", NaN, Infinity]) assert.equal(clampDwellMs(v), 750, String(v));
+});
+
+test("DwellEngine clamps its starting time and setDwellMs changes it live", () => {
+  const d = new DwellEngine({ dwellMs: 50 });
+  assert.equal(d.dwellMs, DWELL_RANGE.min);
+  d.progress = 0.4; // a dwell already under way
+  assert.equal(d.setDwellMs(1500), 1500);
+  assert.equal(d.dwellMs, 1500);
+  assert.equal(d.progress, 0.4, "progress so far is kept; it just continues at the new speed");
+  assert.equal(d.setDwellMs(5000), DWELL_RANGE.max);
 });

@@ -226,6 +226,14 @@
     if (/^(?:touch ?up(?: calibration| gaze| tracking)?|quick (?:calibrate|calibration|fix)|(?:fix|correct) (?:the )?drift)$/.test(text)) {
       return { action: "touch-up" };
     }
+    // Dwell time (settings page has the slider): "dwell slower", "make the dwell faster".
+    if (/^(?:make (?:the )?)?dwell(?: time)? (?:slower|longer)$|^(?:slower|longer|increase(?: the)?) dwell(?: time)?$/.test(text)) {
+      return { action: "dwell", op: "slower" };
+    }
+    if (/^(?:make (?:the )?)?dwell(?: time)? (?:faster|shorter|quicker)$|^(?:faster|shorter|quicker|decrease(?: the)?|reduce(?: the)?) dwell(?: time)?$/.test(text)) {
+      return { action: "dwell", op: "faster" };
+    }
+
     // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
     const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
     if (smooth) return { action: "smoothing", level: smooth[1] };

@@ -641,6 +641,20 @@
         // (gaze lives inside init(); this handler is outside it)
         window.__drishti?.gaze?.recenter();
         break;
+      case "dwell": {
+        // "dwell slower" / "dwell faster": ±0.25 s, saved so every tab and page uses it.
+        const d = window.Drishti?.dwellInstance;
+        const R = window.Drishti?.DWELL_RANGE;
+        if (!d || !R) break;
+        const before = d.dwellMs;
+        const after = d.setDwellMs(before + (cmd.op === "slower" ? R.voiceStep : -R.voiceStep));
+        send(MSG.SET_SETTINGS, { patch: { dwellMs: after } }).catch(() => {});
+        const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
+        sidebar.toast(after !== before
+          ? `⏱️ Dwell time: ${secs(after)}`
+          : `⏱️ Dwell time is already the ${cmd.op === "slower" ? "longest" : "shortest"} (${secs(after)})`, 3000);
+        break;
+      }
       case "smoothing": {
         // Plan item G: WebGazer ridge smoothing. Saved, so every tab and page uses it.
         const g = window.__drishti?.gaze;
@@ -721,6 +735,14 @@
       console.error("[Drishti] sidebar construction failed:", err);
       return;
     }
+
+    // Dwell time is user-adjustable (settings page or voice): every open tab follows
+    // a change at once, without a reload.
+    window.Drishti.dwellInstance = dwell;
+    ext.storage?.onChanged?.addListener((changes, area) => {
+      const next = area === "local" ? changes["drishti:settings"]?.newValue : null;
+      if (next && next.dwellMs !== undefined && next.dwellMs !== dwell.dwellMs) dwell.setDwellMs(next.dwellMs);
+    });
 
     let lastMouseMoveTime = 0;
 
