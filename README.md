@@ -148,11 +148,15 @@ flowchart TD
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
-### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](src/content/gaze.js))
-- **Center-First Orthogonal Pattern:** Starts at screen center $(50\%, 50\%)$ to lock a zero-bias neutral gaze baseline, then calibrates orthogonal axes (top, bottom, left, right) and corners.
-- **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
-- **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
-- **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
+### 7. Calibration & Accuracy Check ([`gaze.js`](src/content/gaze.js), [`calibration.js`](src/content/calibration.js))
+- **9 dots, one at a time, centre first:** the centre, then the four edges, then the corners (at 18 % / 82 % of the screen). **No pointer is shown while the dots run**: eyes chase a visible cursor, and a cursor pulled onto the dot would hide the real error.
+- **Recorded only while the eyes are steady:** each dot glides to its spot, shrinks to draw the eye to its centre, waits 0.45 s, then records about 12 camera samples, but only from frames where the eyes are open and the head and iris are still. The ring fills as samples are recorded. After 3 s a dot accepts any open-eyed frame (for tremor or nystagmus); Space accepts it at once; with no face for 8 s it moves on.
+- **Honest accuracy check:** 5 more dots at spots the model never trained on (the centre plus four in between, slightly moved each run) measure how far the gaze lands from where you were asked to look, in pixels and degrees. Grades: *good* up to 3°, *fair* up to 5° (typical for webcams), *rough* beyond, and no grade at all with too few samples. One weak area → its nearest calibration dots (at most 3) are redone once and checked again. Say *"check accuracy"* to measure again later.
+- **Head Motion needs no calibration:** it starts at once; its accuracy check shows the pointer so you can steer it onto each dot.
+- **Quick touch-up** (say *"touch up"* or *"fix drift"*): 3 dots measure drift (for example after you sat lower). If all are off the same way, a shift fixes it, judged on held-out dots; if not, it offers the full calibration.
+- **Reused on the next page:** a calibration is saved in this browser and reused for up to 6 hours, as long as the browser window hasn't moved or changed size.
+- **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris.
+- Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
 - **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
 ### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
