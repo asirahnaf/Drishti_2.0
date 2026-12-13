@@ -74,6 +74,7 @@ const DEFAULT_SETTINGS = {
   voiceEnabled: false,
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
   smoothing: "off", // gaze smoothing (WebGazer ridge λ): off / low / medium / high (plan item G)
+  headSensitivity: "normal", // Head Motion: very-low / low / normal / high / very-high (settings page or voice)
   caregiverName: "", // "send to caregiver" (set on the options page)
   caregiverPhone: "", // international digits only, e.g. 8801712345678; "" = pick a contact
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)

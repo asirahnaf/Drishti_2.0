@@ -339,3 +339,31 @@ check([
   ["please dwell faster", { action: "dwell", op: "faster" }],
   ["hey tara dwell slower", { action: "dwell", op: "slower" }],
 ]);
+
+// --- Head Motion sensitivity ----------------------------------------------------
+check([
+  ["head more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["make head less sensitive", { action: "head-sensitivity", op: "less" }],
+  ["make the head tracking more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["head sensitivity high", { action: "head-sensitivity", level: "high" }],
+  ["set head sensitivity to very low", { action: "head-sensitivity", level: "very-low" }],
+  ["head motion sensitivity normal", { action: "head-sensitivity", level: "normal" }],
+  ["hey tara head less sensitive", { action: "head-sensitivity", op: "less" }],
+]);
+
+// --- Calibration results card (cardMode) ----------------------------------------
+test("results card: short replies close it, 'not now' skips the offered calibration", () => {
+  const card = (t) => parseCommand(t, { cardMode: true });
+  for (const t of ["close", "Close it", "OK", "okay", "done", "continue", "got it", "yes", "please close", "hey tara close"]) {
+    assert.deepEqual(card(t), { action: "card-close" }, t);
+  }
+  for (const t of ["not now", "later", "skip", "cancel", "no thanks", "not yet"]) {
+    assert.deepEqual(card(t), { action: "card-not-now" }, t);
+  }
+});
+
+test("results card: other commands still work; without a card 'close' keeps its old meaning", () => {
+  assert.equal(parseCommand("stop tracking", { cardMode: true }).action, parseCommand("stop tracking").action);
+  assert.equal(parseCommand("close").action, "hide-links");
+  assert.notEqual(parseCommand("ok").action, "card-close");
+});

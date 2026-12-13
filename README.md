@@ -83,6 +83,7 @@ flowchart TD
   - On general web pages, automatically routes queries to Google Search.
 - **Accent & Phonetic Tolerance:**
   - Robust regex pattern matching with phonetic aliasing to reliably recognize speech variations and non-native accents (e.g., handles Edge transcribing *"show links"* as *"show lyncx"*, *"hints"*, *"numbers"*, or spoken digits *"one"* through *"fifty"*).
+- **Microphone Allowed Once, Not Per Website:** Speech recognition runs in Tara's own extension frame (the same one as the camera), so Edge asks for the microphone **once, for Tara**, and every website after that works without a prompt. On the rare site whose policy blocks microphones in embedded frames, Tara listens through the page instead (that site asks once) and says so. If the microphone was refused for Tara, a message explains where to allow it (Edge: Settings → Cookies and site permissions → Microphone).
 - **Multi-Tab State Persistence & Silence Auto-Recovery:**
   - Synchronizes user activation state via `chrome.storage.local` across all open tabs.
   - Automatically recovers from routine Chromium speech recognition WebSocket disconnections (`network` error) without turning off the toggle or prompting for permissions.
@@ -148,11 +149,16 @@ flowchart TD
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
-### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](src/content/gaze.js))
-- **Center-First Orthogonal Pattern:** Starts at screen center $(50\%, 50\%)$ to lock a zero-bias neutral gaze baseline, then calibrates orthogonal axes (top, bottom, left, right) and corners.
-- **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
-- **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
-- **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
+### 7. Calibration & Accuracy Check ([`gaze.js`](src/content/gaze.js), [`calibration.js`](src/content/calibration.js))
+- **9 dots, one at a time, centre first:** the centre, then the four edges, then the corners (at 18 % / 82 % of the screen). **No pointer is shown while the dots run**: eyes chase a visible cursor, and a cursor pulled onto the dot would hide the real error.
+- **Recorded only while the eyes are steady:** each dot glides to its spot, shrinks to draw the eye to its centre, waits 0.45 s, then records about 12 camera samples, but only from frames where the eyes are open and the head and iris are still. The ring fills as samples are recorded. After 3 s a dot accepts any open-eyed frame (for tremor or nystagmus); Space accepts it at once; with no face for 8 s it moves on.
+- **Honest accuracy check:** 5 more dots at spots the model never trained on (the centre plus four in between, slightly moved each run) measure how far the gaze lands from where you were asked to look, in pixels and degrees. Grades: *good* up to 3°, *fair* up to 5° (typical for webcams), *rough* beyond, and no grade at all with too few samples. One weak area → its nearest calibration dots (at most 3) are redone once and checked again. Say *"check accuracy"* to measure again later.
+- **Head Motion needs no calibration:** it starts at once; its accuracy check shows the pointer so you can steer it onto each dot.
+- **Quick touch-up** (say *"touch up"* or *"fix drift"*): 3 dots measure drift (for example after you sat lower). If all are off the same way, a shift fixes it, judged on held-out dots; if not, it offers the full calibration.
+- **Reused on the next page:** a calibration is saved in this browser and reused for up to 6 hours, as long as the browser window hasn't moved or changed size.
+- **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris.
+- Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
+- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
 ### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
@@ -167,6 +173,7 @@ flowchart TD
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
+- **Head Sensitivity Setting:** How far the head must turn to cross the screen, in five levels: *Very low* (about ±22°), *Low* (±16°), *Normal* (±12°, the default), *High* (±9°) and *Very high* (±6°). Higher is less tiring for limited neck movement but magnifies small shakes; lower is steadier for tremor. Set it on the Tara settings page ([`options.html`](src/options/options.html)) or by voice: *"head more sensitive"* / *"head less sensitive"* (one step), or *"head sensitivity high"* (a level). Open tabs pick it up at once; a change by voice also takes the current head pose as straight ahead, so the pointer doesn't jump. The levels live in [`calibration.js`](src/content/calibration.js) (`HEAD_SENSITIVITY`).
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
 - **Voice On / Off:** *"Eye tracking on"* / *"Head tracking on"* start the camera in that mode (switching mode if needed), *"Turn on camera"* starts it in the current mode, and *"Stop tracking"* / *"Camera off"* stops it. Same path as the Gaze toggle (amber "starting" state, saved choice).
 
@@ -214,7 +221,7 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
 2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
-3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
+3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
@@ -251,7 +258,7 @@ src/
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Tara settings page: dwell time, caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, head sensitivity, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers

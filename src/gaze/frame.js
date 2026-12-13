@@ -1007,6 +1007,7 @@
 
   // --- Head Pose Kinematics (Pitch & Yaw via 3D FaceMesh Landmarks) ---
   let trackingMode = "gaze"; // "gaze" or "head"
+  let headSensitivity = CAL?.DEFAULT_HEAD_SENSITIVITY || "normal";
   let neutralYaw = null;
   let neutralPitch = null;
   let lastRawHeadYaw = 0;
@@ -1056,8 +1057,10 @@
     const deltaPitch = rawPitch - neutralPitch;
 
     // Sensitivity gains: ±12° head turn and ±10° nod covers the full viewport
-    const GAIN_YAW = 4.2;
-    const GAIN_PITCH = 4.8;
+    // × the user's Head sensitivity setting (calibration.js HEAD_SENSITIVITY).
+    const k = CAL ? CAL.headSensitivityGain(headSensitivity) : 1;
+    const GAIN_YAW = 4.2 * k;
+    const GAIN_PITCH = 4.8 * k;
 
     const targetX = (window.innerWidth / 2) + (deltaYaw * window.innerWidth * GAIN_YAW);
     const targetY = (window.innerHeight / 2) + (deltaPitch * window.innerHeight * GAIN_PITCH);
@@ -1317,6 +1320,47 @@
   // Commands from the content script — ONLY via the authenticated runtime port.
   // There is deliberately no window "message" listener: the host page can post to
   // this frame, and it must not be able to start the camera or microphone.
+  // --- Speech recognition (voice commands) ------------------------------------------
+  // Runs HERE, in the extension origin, not in the web page: the microphone is then
+  // allowed once for Tara instead of once per website. One recognizer session; the
+  // content script (voice.js) owns restarts, noise gating and parsing. Events mirror
+  // the Web Speech API: start / result / error / end.
+  let speechRec = null;
+  function speechStart(lang) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { post({ evt: "speech", type: "error", error: "unsupported" }); post({ evt: "speech", type: "end" }); return; }
+    // A site's Permissions-Policy can forbid the microphone in embedded frames. Say so,
+    // so the content script listens in the page instead (that asks on that site).
+    const policyBlocked = !!(document.featurePolicy && !document.featurePolicy.allowsFeature("microphone"));
+    if (policyBlocked) { post({ evt: "speech", type: "error", error: "not-allowed", policyBlocked: true }); post({ evt: "speech", type: "end" }); return; }
+    if (!speechRec) {
+      const r = new SR();
+      r.continuous = true;
+      r.interimResults = false;
+      r.maxAlternatives = 1;
+      r.onstart = () => post({ evt: "speech", type: "start" });
+      r.onresult = (e) => {
+        const res = e.results?.[e.results.length - 1];
+        if (res?.[0]) post({ evt: "speech", type: "result", transcript: res[0].transcript, isFinal: !!res.isFinal });
+      };
+      r.onerror = async (e) => {
+        // not-allowed: did the USER refuse Tara, or is the mic just unavailable here?
+        let permission = null;
+        if (e.error === "not-allowed") {
+          permission = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state).catch(() => null);
+        }
+        post({ evt: "speech", type: "error", error: e.error, permission });
+      };
+      r.onend = () => post({ evt: "speech", type: "end" });
+      speechRec = r;
+    }
+    speechRec.lang = lang || navigator.language || "en-US";
+    try { speechRec.start(); } catch (_) { /* already running */ }
+  }
+  function speechStop() {
+    try { speechRec?.stop(); } catch (_) {}
+  }
+
   function onPortMessage(d) {
     if (!d || typeof d !== "object") return;
     if (d.evt === "rejected") {
@@ -1341,6 +1385,8 @@
       case "calibPeek":     peekCalibration(d.reqId); break;
       case "calibForget":   forgetCalibration(); break;
       case "calibOffset":   saveCalibOffset(d.dx, d.dy, d.id, d.afterPx); break;
+      case "speechStart":   speechStart(d.lang); break;
+      case "speechStop":    speechStop(); break;
       case "startAudio":    startAudioProcessor(); break;
       case "stopAudio":     stopAudioProcessor(); break;
       case "setTrackingMode":
@@ -1348,6 +1394,18 @@
         resetQualityBaseline();
         applyHeadNeutral();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
+        break;
+      case "setHeadSensitivity":
+        headSensitivity = CAL ? CAL.headSensitivityLevel(d.level) : "normal";
+        // Asked for in this tab (voice): take the current pose as "straight ahead", so a
+        // more sensitive level doesn't throw the pointer to the edge of the screen.
+        if (d.recenter && trackingMode === "head" && FACE.freshThisFrame
+            && Number.isFinite(lastRawHeadYaw) && Number.isFinite(lastRawHeadPitch)) {
+          neutralYaw = lastRawHeadYaw;
+          neutralPitch = lastRawHeadPitch;
+          saveHeadNeutral();
+        }
+        console.info(`[Drishti/frame] Head sensitivity: ${headSensitivity}`);
         break;
       case "setSmoothing":
         smoothing = CAL ? CAL.smoothingLevel(d.level) : "off";

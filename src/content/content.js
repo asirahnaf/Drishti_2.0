@@ -32,6 +32,16 @@
   // Cross-browser extension handle (Chrome/Edge = chrome, Firefox = browser).
   const ext = window.Drishti?.platform?.ext || (typeof chrome !== "undefined" ? chrome : browser);
 
+  // "Switched to Head Motion Mode" — the first time in this tab, also mention the
+  // Head sensitivity setting (people who find head turns tiring or jumpy need it).
+  let headHintShown = false;
+  function modeSwitchMsg(mode) {
+    if (mode !== "head") return "👁️ Switched to Eye Gaze Mode";
+    if (headHintShown) return "👤 Switched to Head Motion Mode";
+    headHintShown = true;
+    return "👤 Head Motion Mode. Too tiring or jumpy? Say “head more sensitive” or “head less sensitive”";
+  }
+
   function send(type, extra = {}) {
     return ext.runtime.sendMessage({ type, ...extra });
   }
@@ -655,6 +665,29 @@
           : `⏱️ Dwell time is already the ${cmd.op === "slower" ? "longest" : "shortest"} (${secs(after)})`, 3000);
         break;
       }
+      case "card-close":
+      case "card-not-now":
+        // Calibration / accuracy results card (gaze.js): "not now" skips the offered calibration.
+        window.__drishti?.gaze?.closeResultCard(cmd.action === "card-not-now" ? "Escape" : "Space");
+        break;
+      case "head-sensitivity": {
+        // "head more sensitive" / "head sensitivity high". Saved, so every tab uses it.
+        const g = window.__drishti?.gaze;
+        const C = window.Drishti?.calibration;
+        if (!g || !C) {
+          sidebar.toast("Camera tracking is unavailable on this page", 3000);
+          break;
+        }
+        const target = cmd.level || C.stepHeadSensitivity(g.headSensitivity, cmd.op === "more" ? 1 : -1);
+        const changed = g.setHeadSensitivity(target, { recenter: true });
+        send(MSG.SET_SETTINGS, { patch: { headSensitivity: g.headSensitivity } }).catch(() => {});
+        const label = C.headSensitivityLabel(g.headSensitivity);
+        const hint = g.trackingMode === "head" ? "" : ". Used in Head Motion mode";
+        sidebar.toast(changed
+          ? `👤 Head sensitivity: ${label}${hint}`
+          : `👤 Head sensitivity is already ${label}${cmd.level ? "" : (cmd.op === "more" ? " (the highest)" : " (the lowest)")}`, 3500);
+        break;
+      }
       case "smoothing": {
         // Plan item G: WebGazer ridge smoothing. Saved, so every tab and page uses it.
         const g = window.__drishti?.gaze;
@@ -843,6 +876,7 @@
       gaze = new GazeController({
         trackingMode: settings.trackingMode || "gaze",
         smoothing: settings.smoothing || "off",
+        headSensitivity: settings.headSensitivity || "normal",
         onGaze: (x, y, mode) => {
           if (DR && mode !== "head") {
             const t = performance.now();
@@ -1001,7 +1035,7 @@
         try {
           await send(MSG.SET_SETTINGS, { patch: { trackingMode: mode } });
         } catch (_) {}
-        sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+        sidebar.toast(modeSwitchMsg(mode), 4000);
       });
 
       // gazeWanted = the user's saved choice (shared by all tabs). Like voice, only the
@@ -1060,6 +1094,7 @@
           sidebar.setTrackingMode(next.trackingMode);
         }
         if (next && typeof next.smoothing === "string") gaze.setSmoothing(next.smoothing);
+        if (next && typeof next.headSensitivity === "string") gaze.setHeadSensitivity(next.headSensitivity);
       });
 
       sidebar.onGazeToggle(async () => {
@@ -1095,7 +1130,7 @@
         }
         if (on === gaze.running) {
           if (!on) sidebar.toast("Tracking is already off", 2500);
-          else if (switching) sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+          else if (switching) sidebar.toast(modeSwitchMsg(mode), 4000);
           else sidebar.toast(gaze.trackingMode === "head" ? "👤 Head tracking is already on" : "👁️ Gaze is already on", 2500);
           return;
         }
@@ -1128,6 +1163,8 @@
         toast: (m, ms) => sidebar.toast(m, ms),
         startAudioProcessor: () => gaze?.startAudio?.(),
         stopAudioProcessor: () => gaze?.stopAudio?.(),
+        // Listen in Tara's extension frame: the microphone is allowed once, not per site.
+        frame: gaze?.speechStart ? gaze : null,
       });
 
       // voiceWanted = the user's saved choice (shared by all tabs). Only the VISIBLE
@@ -1191,7 +1228,7 @@
         try {
           await send(MSG.SET_SETTINGS, { patch: { trackingMode: next } });
         } catch (_) {}
-        sidebar.toast(next === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+        sidebar.toast(modeSwitchMsg(next), 4000);
       });
 
       // Real-time multi-tab synchronization of voice state
