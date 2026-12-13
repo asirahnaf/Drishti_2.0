@@ -153,6 +153,7 @@ flowchart TD
 - **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
 - **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
 - **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
+- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
 ### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:

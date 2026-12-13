@@ -132,9 +132,21 @@
    * @param {boolean} [opts.dictationMode]  a text field is being dictated into
    * @returns {object|null}  command, or null for empty input
    */
-  function parseCommand(rawText, { dictationMode = false } = {}) {
+  function parseCommand(rawText, { dictationMode = false, cardMode = false } = {}) {
     const clean = normalize(rawText);
     if (!clean) return null;
+
+    // 0a. A calibration results card is showing: short replies close it ("close" here
+    //     beats "close" = hide link hints). Anything else is parsed as usual.
+    if (cardMode) {
+      // Check the words as heard and with filler removed ("please close"): the filler
+      // list drops words such as "now", which "not now" needs.
+      const NOT_NOW = /^(?:not now|not yet|later|skip(?: it)?|cancel|no(?: thanks)?)$/;
+      const CLOSE = /^(?:close(?: it| this)?|ok(?:ay)?|done|continue|got it|dismiss|next|yes|go ahead)$/;
+      const forms = [clean, stripFiller(clean)].map((t) => t.replace(/^(?:hey |ok |okay )?(?:tara|drishti) /, ""));
+      if (forms.some((t) => NOT_NOW.test(t))) return { action: "card-not-now" };
+      if (forms.some((t) => CLOSE.test(t))) return { action: "card-close" };
+    }
 
     // 0. Dictation: only exact control words are commands; everything else is text.
     if (dictationMode) {

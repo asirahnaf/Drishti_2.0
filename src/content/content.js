@@ -665,6 +665,11 @@
           : `⏱️ Dwell time is already the ${cmd.op === "slower" ? "longest" : "shortest"} (${secs(after)})`, 3000);
         break;
       }
+      case "card-close":
+      case "card-not-now":
+        // Calibration / accuracy results card (gaze.js): "not now" skips the offered calibration.
+        window.__drishti?.gaze?.closeResultCard(cmd.action === "card-not-now" ? "Escape" : "Space");
+        break;
       case "head-sensitivity": {
         // "head more sensitive" / "head sensitivity high". Saved, so every tab uses it.
         const g = window.__drishti?.gaze;

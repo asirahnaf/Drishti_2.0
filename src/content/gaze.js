@@ -83,6 +83,18 @@
     .card .big { font-weight: 600; font-size: 16px; }
     .card .small { opacity: 0.8; font-size: 13px; margin-top: 4px; }
     .card .fine { opacity: 0.6; font-size: 11px; margin-top: 6px; }
+    /* Card actions: big buttons that fire by dwell (gaze or mouse), click, voice or key. */
+    .actions { display: flex; gap: 12px; justify-content: center; margin-top: 14px; }
+    .act {
+      position: relative; overflow: hidden; min-width: 150px; padding: 16px 26px; border-radius: 12px;
+      border: 2px solid #38bdf8; background: #12324a; color: #fff; cursor: pointer;
+      font: 700 18px system-ui, sans-serif;
+    }
+    .act.secondary { border-color: #9aa4b2; background: #262b33; }
+    .act .fillbar { position: absolute; left: 0; bottom: 0; height: 100%; width: 0; background: rgba(46,204,113,0.45); pointer-events: none; }
+    .act span { position: relative; }
+    .countdown { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.15); margin-top: 12px; overflow: hidden; }
+    .countdown i { display: block; height: 100%; width: 100%; background: #38bdf8; transform-origin: left; }
     .plot { display: block; margin: 10px auto 4px; background: rgba(255,255,255,0.04); border-radius: 6px; }
     .plot .frame { fill: none; stroke: rgba(255,255,255,0.25); }
     .plot .sample.ok { fill: rgba(56,189,248,0.55); }
@@ -288,6 +300,7 @@
           // Validation dots measure what the user actually gets: tracker output plus
           // any recenter offset (before the smoothing filter in content.js).
           this._onValidateSample?.(d.x + this.recenterOffsetX, d.y + this.recenterOffsetY, d.seq);
+          this._onCardPoint?.(d.x + this.recenterOffsetX, d.y + this.recenterOffsetY, "gaze");
           if (this.running && !this._isCalibrating) {
             this.lastRawX = d.x;
             this.lastRawY = d.y;
@@ -729,8 +742,7 @@
       const onKeyDown = (e) => {
         if (this._resultShowing && (e.code === "Space" || e.key === "Escape")) {
           e.preventDefault();
-          this._resultKey = e.key === "Escape" ? "Escape" : "Space";
-          this._calibWake?.(); // close the results card early
+          this.closeResultCard(e.key === "Escape" ? "Escape" : "Space"); // close the results card early
           return;
         }
         if (e.code === "Space") {
@@ -920,8 +932,7 @@
       else add("small", `Head sensitivity: ${CAL ? CAL.headSensitivityLabel(this.headSensitivity) : this.headSensitivity}`);
       if (tip) add("small", tip);
       add("fine", `Degrees assume 96 px/inch and ${distTxt}. ± is ≈95 % (2 × standard error over the dots). Run ${v.runId} — raw samples are in “save tracking log”.`);
-      add("fine", "Space or Esc: close");
-      this._resultShowing = true;
+      this._cardActions(ui, RESULT_MS);
     }
 
     /** SVG of the viewport: dot targets, raw sample clouds, error lines. */
@@ -1103,7 +1114,7 @@
         }
         console.log(`[Drishti] touch-up ${v.runId}: ${plan.status} (${plan.reason}), error ${plan.beforePx} px → ${plan.afterPx} px held-out, shift (${plan.shift?.dx}, ${plan.shift?.dy}) ± ${plan.shiftSePx} px, offset before (${before.dx}, ${before.dy})`, plan);
         this._showTouchUp(ui, v, plan, calibSource);
-        await this._wait(session, plan.status === "recalibrate" ? 4000 : RESULT_MS);
+        await this._wait(session, RESULT_MS); // also the "not now" window before a full calibration
         this._calibSession = null;
         this._isCalibrating = false;
         this._removeOverlay();
@@ -1153,8 +1164,8 @@
       } else if (plan.status === "recalibrate") {
         add("big", plan.beforePx != null ? `${fmt(plan.beforePx, plan.beforeDeg)} off target` : "");
         add("small", plan.reason === "too-far-off"
-          ? "Too far off for a shift to fix. Starting the full calibration… (Esc: not now)"
-          : "The dots are off in different directions, so a shift won't help. Starting the full calibration… (Esc: not now)");
+          ? "Too far off for a shift to fix. Starting the full calibration…"
+          : "The dots are off in different directions, so a shift won't help. Starting the full calibration…");
       } else {
         add("small", `Too few gaze samples on a dot (fewest: ${plan.minDotN}; needs ${CAL.MIN_DOT_SAMPLES}). Nothing changed — check the camera can see you, then try again.`);
       }
@@ -1163,8 +1174,85 @@
       add("small", `${nSamples} live gaze samples on 3 dots (fewest on one dot: ${plan.minDotN})`);
       if (calibSource?.kind === "restored" || calibSource?.kind === "fresh") add("small", `Touch-up on the calibration made ${new Date(calibSource.id).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
       add("fine", `“After” is held-out: each dot is corrected with the shift measured on the other two. ± is ≈95 %. Run ${v.runId}.`);
-      add("fine", "Space or Esc: close");
+      this._cardActions(ui, RESULT_MS, { notNow: plan.status === "recalibrate" });
+    }
+
+    /**
+     * The results card must close without keys (users may not be able to press any):
+     * a big Close button fired by dwell (gaze or mouse), a click, voice ("close",
+     * "OK"), Space/Esc, or simply waiting — a shrinking bar shows the auto-close.
+     * notNow adds a "Not now" button (= Esc) for the touch-up → full calibration card.
+     */
+    _cardActions(ui, ms, { notNow = false } = {}) {
+      const row = document.createElement("div");
+      row.className = "actions";
+      const mk = (label, key, cls = "") => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `act ${cls}`.trim();
+        b.innerHTML = `<div class="fillbar"></div><span>${label}</span>`;
+        b.addEventListener("click", () => this.closeResultCard(key));
+        row.appendChild(b);
+        return { el: b, key, fill: b.firstChild };
+      };
+      const buttons = notNow ? [mk("Not now", "Escape", "secondary"), mk("Continue", "Space")] : [mk("Close", "Space")];
+      ui.card.appendChild(row);
+      const bar = document.createElement("div");
+      bar.className = "countdown";
+      bar.innerHTML = "<i></i>";
+      ui.card.appendChild(bar);
+      const fine = document.createElement("div");
+      fine.className = "fine";
+      fine.textContent = notNow
+        ? "Starting by itself when the bar runs out. Look at a button, or say “not now” / “continue”. Keys: Esc / Space."
+        : "Closes by itself when the bar runs out. Look at Close, say “close”, or wait. Keys: Space / Esc.";
+      ui.card.appendChild(fine);
+      bar.firstChild.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ms, easing: "linear", fill: "forwards" });
+
+      // Dwell on the buttons: same dwell time as the sidebar; gaze gets a margin, mouse is exact.
+      const dwellMs = NS.dwellInstance?.dwellMs || 750;
+      let last = null, cur = null, start = 0;
+      this._onCardPoint = (x, y, src) => {
+        last = { x, y, src, t: performance.now() };
+        if (src === "gaze") {
+          ui.cursor.style.display = "block"; // a visible pointer to aim with
+          ui.cursor.style.left = `${x}px`;
+          ui.cursor.style.top = `${y}px`;
+        }
+      };
+      const onMouse = (e) => this._onCardPoint?.(e.clientX, e.clientY, "mouse");
+      window.addEventListener("mousemove", onMouse, true);
+      const tick = setInterval(() => {
+        const now = performance.now();
+        const fresh = last && now - last.t < (last.src === "mouse" ? Infinity : 400);
+        const pad = last?.src === "gaze" ? 30 : 0;
+        const hit = fresh ? buttons.find((b) => {
+          const r = b.el.getBoundingClientRect();
+          return last.x >= r.left - pad && last.x <= r.right + pad && last.y >= r.top - pad && last.y <= r.bottom + pad;
+        }) : null;
+        if (hit !== cur) { cur = hit; start = now; }
+        for (const b of buttons) b.fill.style.width = b === cur ? `${Math.min(100, ((now - start) / dwellMs) * 100)}%` : "0";
+        if (cur && now - start >= dwellMs) this.closeResultCard(cur.key);
+      }, 40);
+      this._cardStop = () => { clearInterval(tick); window.removeEventListener("mousemove", onMouse, true); };
       this._resultShowing = true;
+      NS.resultCardOpen = true;
+    }
+
+    _stopCardActions() {
+      this._cardStop?.();
+      this._cardStop = null;
+      this._onCardPoint = null;
+      NS.resultCardOpen = false;
+    }
+
+    /** Close the results card now. key "Escape" = "not now" (skip the offered calibration). */
+    closeResultCard(key = "Space") {
+      if (!this._resultShowing) return false;
+      this._resultKey = key === "Escape" ? "Escape" : "Space";
+      this._stopCardActions();
+      this._calibWake?.();
+      return true;
     }
 
     /** Esc during calibration: stop. A half-trained model is useless, so gaze turns off. */
@@ -1202,6 +1290,7 @@
       this._valDistOn = false;
       this._onCalibProgress = null;
       this._onValidateSample = null;
+      this._stopCardActions();
       if (this._calibTimer) {
         clearTimeout(this._calibTimer);
         this._calibTimer = null;

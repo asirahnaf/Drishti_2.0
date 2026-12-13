@@ -242,7 +242,7 @@
         console.error("[Drishti Voice] voice-parser.js not loaded — check manifest order");
         return;
       }
-      const cmd = parse(rawText, { dictationMode: this.dictationMode });
+      const cmd = parse(rawText, { dictationMode: this.dictationMode, cardMode: !!NS.resultCardOpen });
       if (!cmd) return;
       NS.log?.("[Drishti Voice] Parsed:", cmd);
 
