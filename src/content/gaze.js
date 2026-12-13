@@ -142,7 +142,7 @@
      * @param {()=>void} [opts.onPointerStop] the tracker stopped driving the pointer (face lost,
      *   tracking off, calibration/accuracy overlay open): drop its last point so nothing dwells
      */
-    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", toast }) {
+    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", headSensitivity = "normal", toast }) {
       this.onGaze = onGaze || (() => {});
       this.onQuality = onQuality || (() => {});
       this.onValidation = onValidation || (() => {});
@@ -170,6 +170,8 @@
       this.trackingMode = trackingMode; // "gaze" or "head"
       // Plan item G: WebGazer ridge smoothing level (off / low / medium / high).
       this.smoothing = CAL ? CAL.smoothingLevel(smoothing) : "off";
+      // Head Motion sensitivity (settings page / voice): scales how far the head must turn.
+      this.headSensitivity = CAL ? CAL.headSensitivityLevel(headSensitivity) : "normal";
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
       this.lastRawX = window.innerWidth / 2;
@@ -399,6 +401,7 @@
       // Configure tracking mode and smoothing in the frame
       this._post("setTrackingMode", { mode: this.trackingMode });
       this._post("setSmoothing", { level: this.smoothing });
+      this._post("setHeadSensitivity", { level: this.headSensitivity });
 
       // Kick off WebGazer in the frame. The camera preview only shows during calibration.
       const outcome = await new Promise((resolve) => {
@@ -543,6 +546,19 @@
       this.modelEpoch++;
       this.lastAccuracy = null;
       this._post("setSmoothing", { level: next });
+      return true;
+    }
+
+    /**
+     * Head Motion sensitivity. recenter: also take the current pose as straight ahead
+     * (when the user asked in this tab, so the pointer doesn't jump).
+     * @returns {boolean} true if the level changed
+     */
+    setHeadSensitivity(level, { recenter = false } = {}) {
+      const next = CAL ? CAL.headSensitivityLevel(level) : "normal";
+      if (next === this.headSensitivity) return false;
+      this.headSensitivity = next;
+      this._post("setHeadSensitivity", { level: next, recenter });
       return true;
     }
 
@@ -901,6 +917,7 @@
       add("small", `Jitter ${rep.precisionPx ?? "?"} px (RMS step between samples; larger when the tracker is slow)`);
       add("small", source);
       if (mode === "gaze") add("small", `Smoothing: ${this.smoothing}`);
+      else add("small", `Head sensitivity: ${CAL ? CAL.headSensitivityLabel(this.headSensitivity) : this.headSensitivity}`);
       if (tip) add("small", tip);
       add("fine", `Degrees assume 96 px/inch and ${distTxt}. ± is ≈95 % (2 × standard error over the dots). Run ${v.runId} — raw samples are in “save tracking log”.`);
       add("fine", "Space or Esc: close");

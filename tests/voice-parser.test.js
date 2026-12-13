@@ -339,3 +339,14 @@ check([
   ["please dwell faster", { action: "dwell", op: "faster" }],
   ["hey tara dwell slower", { action: "dwell", op: "slower" }],
 ]);
+
+// --- Head Motion sensitivity ----------------------------------------------------
+check([
+  ["head more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["make head less sensitive", { action: "head-sensitivity", op: "less" }],
+  ["make the head tracking more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["head sensitivity high", { action: "head-sensitivity", level: "high" }],
+  ["set head sensitivity to very low", { action: "head-sensitivity", level: "very-low" }],
+  ["head motion sensitivity normal", { action: "head-sensitivity", level: "normal" }],
+  ["hey tara head less sensitive", { action: "head-sensitivity", op: "less" }],
+]);

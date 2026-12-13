@@ -234,6 +234,13 @@
       return { action: "dwell", op: "faster" };
     }
 
+    // Head Motion sensitivity: "head more sensitive", "make head less sensitive",
+    // "head sensitivity high", "set head sensitivity to very low".
+    const headStep = text.match(/^(?:make (?:the )?)?head(?: tracking| motion)? (more|less) sensitive$/);
+    if (headStep) return { action: "head-sensitivity", op: headStep[1] };
+    const headSet = text.match(/^(?:set |change )?(?:the )?head(?: tracking| motion)? sensitivity (?:to )?(very low|low|normal|high|very high)$/);
+    if (headSet) return { action: "head-sensitivity", level: headSet[1].replace(" ", "-") };
+
     // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
     const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
     if (smooth) return { action: "smoothing", level: smooth[1] };

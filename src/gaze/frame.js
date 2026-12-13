@@ -1007,6 +1007,7 @@
 
   // --- Head Pose Kinematics (Pitch & Yaw via 3D FaceMesh Landmarks) ---
   let trackingMode = "gaze"; // "gaze" or "head"
+  let headSensitivity = CAL?.DEFAULT_HEAD_SENSITIVITY || "normal";
   let neutralYaw = null;
   let neutralPitch = null;
   let lastRawHeadYaw = 0;
@@ -1056,8 +1057,10 @@
     const deltaPitch = rawPitch - neutralPitch;
 
     // Sensitivity gains: ±12° head turn and ±10° nod covers the full viewport
-    const GAIN_YAW = 4.2;
-    const GAIN_PITCH = 4.8;
+    // × the user's Head sensitivity setting (calibration.js HEAD_SENSITIVITY).
+    const k = CAL ? CAL.headSensitivityGain(headSensitivity) : 1;
+    const GAIN_YAW = 4.2 * k;
+    const GAIN_PITCH = 4.8 * k;
 
     const targetX = (window.innerWidth / 2) + (deltaYaw * window.innerWidth * GAIN_YAW);
     const targetY = (window.innerHeight / 2) + (deltaPitch * window.innerHeight * GAIN_PITCH);
@@ -1348,6 +1351,18 @@
         resetQualityBaseline();
         applyHeadNeutral();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
+        break;
+      case "setHeadSensitivity":
+        headSensitivity = CAL ? CAL.headSensitivityLevel(d.level) : "normal";
+        // Asked for in this tab (voice): take the current pose as "straight ahead", so a
+        // more sensitive level doesn't throw the pointer to the edge of the screen.
+        if (d.recenter && trackingMode === "head" && FACE.freshThisFrame
+            && Number.isFinite(lastRawHeadYaw) && Number.isFinite(lastRawHeadPitch)) {
+          neutralYaw = lastRawHeadYaw;
+          neutralPitch = lastRawHeadPitch;
+          saveHeadNeutral();
+        }
+        console.info(`[Drishti/frame] Head sensitivity: ${headSensitivity}`);
         break;
       case "setSmoothing":
         smoothing = CAL ? CAL.smoothingLevel(d.level) : "off";

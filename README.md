@@ -167,6 +167,7 @@ flowchart TD
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
+- **Head Sensitivity Setting:** How far the head must turn to cross the screen, in five levels: *Very low* (about ±22°), *Low* (±16°), *Normal* (±12°, the default), *High* (±9°) and *Very high* (±6°). Higher is less tiring for limited neck movement but magnifies small shakes; lower is steadier for tremor. Set it on the Tara settings page ([`options.html`](src/options/options.html)) or by voice: *"head more sensitive"* / *"head less sensitive"* (one step), or *"head sensitivity high"* (a level). Open tabs pick it up at once; a change by voice also takes the current head pose as straight ahead, so the pointer doesn't jump. The levels live in [`calibration.js`](src/content/calibration.js) (`HEAD_SENSITIVITY`).
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
 - **Voice On / Off:** *"Eye tracking on"* / *"Head tracking on"* start the camera in that mode (switching mode if needed), *"Turn on camera"* starts it in the current mode, and *"Stop tracking"* / *"Camera off"* stops it. Same path as the Gaze toggle (amber "starting" state, saved choice).
 
@@ -251,7 +252,7 @@ src/
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Tara settings page: dwell time, caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, head sensitivity, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers
