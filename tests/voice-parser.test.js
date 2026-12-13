@@ -326,3 +326,16 @@ check([
   ["...", null],
   ["banana", { action: "unrecognized" }],
 ]);
+
+// --- Dwell time ------------------------------------------------------------------
+check([
+  ["dwell slower", { action: "dwell", op: "slower" }],
+  ["make the dwell slower", { action: "dwell", op: "slower" }],
+  ["dwell time longer", { action: "dwell", op: "slower" }],
+  ["increase dwell time", { action: "dwell", op: "slower" }],
+  ["dwell faster", { action: "dwell", op: "faster" }],
+  ["make dwell shorter", { action: "dwell", op: "faster" }],
+  ["reduce the dwell time", { action: "dwell", op: "faster" }],
+  ["please dwell faster", { action: "dwell", op: "faster" }],
+  ["hey tara dwell slower", { action: "dwell", op: "slower" }],
+]);

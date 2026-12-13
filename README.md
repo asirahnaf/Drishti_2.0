@@ -139,6 +139,7 @@ flowchart TD
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+- **Adjustable dwell time** (default 0.75 s, range 0.5–2.0 s): a slider on the Tara settings page ([`options.html`](src/options/options.html)), or by voice *"dwell slower"* / *"dwell faster"* (±0.25 s). Shorter is quicker but misfires more easily; longer suits tremor or a shaky pointer. Every open tab picks up a change at once.
 - Sharing the page link is available by voice and keyboard (no sidebar button), via [`share.js`](src/content/share.js):
   - *"Copy link"* copies the page link to the clipboard.
   - *"Share"* or `Alt + S` opens the browser's share window, else copies the link. Browsers open the share window only after a real key press or click, so by voice it usually copies.
@@ -194,6 +195,8 @@ flowchart TD
 | `Alt + H` | Show / hide the tracking-quality HUD |
 | `Alt + S` | Share the page link (share window, else copy to clipboard) |
 
+Shortcuts use the physical key, so they work on any keyboard layout (including Bengali). They need Alt alone: Ctrl+Alt (AltGr, used to type letters on many European layouts), Shift and the Windows key don't trigger them, and holding a shortcut down doesn't repeat it. The list lives in [`shortcuts.js`](src/content/shortcuts.js); a test fails if this table and the code ever disagree.
+
 ---
 
 ## Load & Test the Extension
@@ -243,11 +246,12 @@ src/
 │   ├── dictation.js              Social voice dictation engine & 1.5s SVG dwell guardrail
 │   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
 │   ├── hud.js                    Tracking-quality HUD card
+│   ├── shortcuts.js              The one list of Alt shortcuts & their key matching (unit-tested)
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Tara settings page: caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers

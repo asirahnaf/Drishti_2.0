@@ -1,4 +1,4 @@
-// Drishti 2.0 — Options page: caregiver name + WhatsApp number for "send to caregiver".
+// Tara — Options page: dwell time, and caregiver name + WhatsApp number for "send to caregiver".
 // Settings go through the service worker (same store as everything else).
 
 (() => {
@@ -32,9 +32,33 @@
     return { name, phone: p.digits };
   }
 
+  // --- Dwell time: saved as soon as the slider changes -------------------------
+  const { clampDwellMs } = window.Drishti;
+  const dwellEl = $("dwell");
+  const dwellValueEl = $("dwellValue");
+  const dwellStatusEl = $("dwellStatus");
+  const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
+  const showDwell = (ms) => {
+    dwellValueEl.textContent = secs(ms);
+    dwellEl.setAttribute("aria-valuetext", secs(ms));
+  };
+  dwellEl.addEventListener("input", () => showDwell(clampDwellMs(dwellEl.value)));
+  dwellEl.addEventListener("change", async () => {
+    const ms = clampDwellMs(dwellEl.value);
+    try {
+      await send("drishti:set-settings", { patch: { dwellMs: ms } });
+      dwellStatusEl.textContent = `Saved: ${secs(ms)}.`;
+    } catch (e) {
+      dwellStatusEl.textContent = "Couldn't save: " + (e?.message || e);
+    }
+  });
+
   async function load() {
     try {
       const r = await send("drishti:get-settings");
+      const ms = clampDwellMs(r?.settings?.dwellMs);
+      dwellEl.value = String(ms);
+      showDwell(ms);
       nameEl.value = r?.settings?.caregiverName || "";
       phoneEl.value = r?.settings?.caregiverPhone ? "+" + r.settings.caregiverPhone : "";
     } catch (e) {
