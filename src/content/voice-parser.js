@@ -75,7 +75,7 @@
     do {
       prev = t;
       t = t
-        .replace(/^(?:hey |ok |okay )?drishti /, "")
+        .replace(/^(?:hey |ok |okay )?(?:tara|drishti) /, "") // wake word: Tara (formerly Drishti)
         .replace(/^(?:please|can you|could you|would you|now|ok|okay) /, "")
         .replace(/ (?:please|now|for me)$/, "");
     } while (t !== prev);
@@ -161,8 +161,8 @@
     // "caregiver's" into "caregiver s" (normalize strips the apostrophe): accept both.
     const CARER = "(?:caregivers?|care givers?|carers?|caretakers?|care takers?)(?: s)?";
     const SETTINGS = "(?:settings?|options?)(?: page)?";
-    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|drishti ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
-      return { action: "open-settings", toast: "⚙️ Opening Drishti settings" };
+    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|(?:tara|drishti) ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
+      return { action: "open-settings", toast: "⚙️ Opening Tara settings" };
     }
 
     // 2. Free-text commands, anchored at the start. These win over everything below.

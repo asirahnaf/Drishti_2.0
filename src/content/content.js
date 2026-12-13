@@ -199,7 +199,7 @@
         const blobUrl = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = blobUrl;
-        a.download = `drishti-screenshot-${Date.now()}.png`;
+        a.download = `tara-screenshot-${Date.now()}.png`;
         (document.body || document.documentElement).appendChild(a);
         a.click();
         a.remove();
@@ -521,7 +521,7 @@
         sendToCaregiver(sidebar, { pick: !!cmd.pick });
         break;
       case "open-settings":
-        send(MSG.OPEN_OPTIONS).catch(() => sidebar.toast("Couldn't open Drishti settings"));
+        send(MSG.OPEN_OPTIONS).catch(() => sidebar.toast("Couldn't open Tara settings"));
         break;
       case "like":
         likeCurrentItem(sidebar);
@@ -539,7 +539,7 @@
           .then((res) => {
             if (!res?.ok) sidebar.toast(`Tab: ${res?.error || "failed"}`, 3000);
             else if (res.reachable === false) {
-              sidebar.toast("This tab is a browser page — Drishti can't run there", 4000);
+              sidebar.toast("This tab is a browser page — Tara can't run there", 4000);
             }
           })
           .catch((err) => sidebar.toast(`Tab: ${err?.message || err}`, 3000));
@@ -576,20 +576,20 @@
           break;
         }
         const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        const saves = [saveCsv(`drishti-tracking-${stamp}.csv`, [csv.header(), ...rows])];
+        const saves = [saveCsv(`tara-tracking-${stamp}.csv`, [csv.header(), ...rows])];
         // Accuracy runs (one row each, with provenance) + the raw samples behind them.
         // Check them with: node tools/recompute-accuracy.js <samples.csv> <accuracy.csv>
         const vRows = window.Drishti?.validationLog || [];
         const sRows = (window.Drishti?.validationSamples || []).flatMap((r) => r.rows);
         const cal = window.Drishti?.calibration;
         if (vRows.length && cal) {
-          saves.push(saveCsv(`drishti-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
-          saves.push(saveCsv(`drishti-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
+          saves.push(saveCsv(`tara-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
+          saves.push(saveCsv(`tara-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
         }
         // Click/dwell errors behind the HUD's "recent clicks" figure (HUD part 2).
         const cRows = window.Drishti?.clickLog || [];
         const drift = window.Drishti?.drift;
-        if (cRows.length && drift) saves.push(saveCsv(`drishti-clicks-${stamp}.csv`, [drift.CLICK_CSV_COLUMNS.join(","), ...cRows]));
+        if (cRows.length && drift) saves.push(saveCsv(`tara-clicks-${stamp}.csv`, [drift.CLICK_CSV_COLUMNS.join(","), ...cRows]));
         Promise.all(saves)
           .then((res) => {
             const bad = res.find((r) => !r?.ok);
@@ -755,7 +755,7 @@
     // Accuracy results from validation dots (CSV rows), saved with the tracking log.
     const validationLog = [];
     window.Drishti.validationLog = validationLog;
-    // Every raw gaze sample behind those results (drishti-samples-*.csv), so each
+    // Every raw gaze sample behind those results (tara-samples-*.csv), so each
     // figure can be recomputed: node tools/recompute-accuracy.js samples.csv accuracy.csv
     const SAMPLES_MAX_ROWS = 30000;
     const validationSamples = []; // [{ runId, rows }] — trimmed by whole runs only

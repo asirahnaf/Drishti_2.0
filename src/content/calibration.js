@@ -226,8 +226,8 @@
   }
 
   // --- Logs a third party can check (audit fixes C1, C2) ---------------------------
-  // drishti-accuracy-*.csv: one row per validation run, with where it came from.
-  // drishti-samples-*.csv: every raw gaze sample behind those numbers, so
+  // tara-accuracy-*.csv: one row per validation run, with where it came from.
+  // tara-samples-*.csv: every raw gaze sample behind those numbers, so
   // tools/recompute-accuracy.js can recompute each figure independently.
   const DOT_COLS = (suffix) => [1, 2, 3, 4, 5].map((i) => `dot${i}_${suffix}`);
   const VALIDATION_CSV_COLUMNS = [

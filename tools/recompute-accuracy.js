@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Drishti 2.0 — independent re-check of the accuracy log
 //
-//   node tools/recompute-accuracy.js drishti-samples-<time>.csv drishti-accuracy-<time>.csv
+//   node tools/recompute-accuracy.js tara-samples-<time>.csv tara-accuracy-<time>.csv
 //
 // "save tracking log" downloads two files from the same session:
-//   • drishti-samples-*.csv   every raw gaze sample the tracker produced during the
+//   • tara-samples-*.csv   every raw gaze sample the tracker produced during the
 //                             validation dots (target, time, frame number, x, y)
-//   • drishti-accuracy-*.csv  the numbers shown on the accuracy card, one row per run
+//   • tara-accuracy-*.csv  the numbers shown on the accuracy card, one row per run
 //
 // This script recomputes every accuracy figure from the raw samples and reports any
 // figure that does not follow from them (an edited number, an edited sample, or a
@@ -64,8 +64,8 @@ function dotStats(points) {
 }
 
 /**
- * @param {string} samplesText  contents of drishti-samples-*.csv
- * @param {string} accuracyText contents of drishti-accuracy-*.csv
+ * @param {string} samplesText  contents of tara-samples-*.csv
+ * @param {string} accuracyText contents of tara-accuracy-*.csv
  * @returns {{ok:boolean, runs:{runId:string, kind:string, ok:boolean, checked:number, mismatches:object[]}[]}}
  */
 function recompute(samplesText, accuracyText, { tolPx = 0.15, tolDeg = 0.11 } = {}) {
@@ -164,7 +164,7 @@ if (require.main === module) {
   const fs = require("fs");
   const [samplesPath, accuracyPath] = process.argv.slice(2);
   if (!samplesPath || !accuracyPath) {
-    console.error("usage: node tools/recompute-accuracy.js <drishti-samples-*.csv> <drishti-accuracy-*.csv>");
+    console.error("usage: node tools/recompute-accuracy.js <tara-samples-*.csv> <tara-accuracy-*.csv>");
     process.exit(2);
   }
   const res = recompute(fs.readFileSync(samplesPath, "utf8"), fs.readFileSync(accuracyPath, "utf8"));

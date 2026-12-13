@@ -164,7 +164,7 @@
     return buffer;
   }
 
-  // One row per click/dwell error (drishti-clicks-*.csv), so the HUD's click
+  // One row per click/dwell error (tara-clicks-*.csv), so the HUD's click
   // figures can be recomputed: error = target − gaze, per row; summary = medians.
   const CLICK_CSV_COLUMNS = ["time", "source", "model_epoch", "gaze_x", "gaze_y", "gaze_n", "target_x", "target_y", "target_w", "target_h", "offset_dx", "offset_dy"];
   function clickCsvRow({ gaze, target, source, epoch, offset = {} }, at = new Date()) {
