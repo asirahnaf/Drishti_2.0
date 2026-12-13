@@ -325,6 +325,10 @@
           if (this._valDist && this._valDistOn && Number.isFinite(d.distanceCm)) this._valDist.push(d.distanceCm);
           if (this.running) this.onQuality(d);
           break;
+        case "speech":
+          // Speech recognition running in the frame (voice.js FrameRecognizer listens).
+          this.onSpeech?.(d);
+          break;
         case "audioState":
           if (this.onAudioState) {
             this.onAudioState(d);
@@ -640,6 +644,16 @@
     /** Stop audio processor in the extension frame. */
     stopAudio() {
       this._post("stopAudio");
+    }
+
+    /** Speech recognition in the extension frame (mic allowed once for Tara, not per site). */
+    async speechStart(lang) {
+      await this._ensureFrame();
+      this._post("speechStart", { lang });
+    }
+
+    speechStop() {
+      this._post("speechStop");
     }
 
     // --- Calibration + validation (review problem 6) ------------------------------

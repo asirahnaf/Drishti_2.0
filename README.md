@@ -83,6 +83,7 @@ flowchart TD
   - On general web pages, automatically routes queries to Google Search.
 - **Accent & Phonetic Tolerance:**
   - Robust regex pattern matching with phonetic aliasing to reliably recognize speech variations and non-native accents (e.g., handles Edge transcribing *"show links"* as *"show lyncx"*, *"hints"*, *"numbers"*, or spoken digits *"one"* through *"fifty"*).
+- **Microphone Allowed Once, Not Per Website:** Speech recognition runs in Tara's own extension frame (the same one as the camera), so Edge asks for the microphone **once, for Tara**, and every website after that works without a prompt. On the rare site whose policy blocks microphones in embedded frames, Tara listens through the page instead (that site asks once) and says so. If the microphone was refused for Tara, a message explains where to allow it (Edge: Settings → Cookies and site permissions → Microphone).
 - **Multi-Tab State Persistence & Silence Auto-Recovery:**
   - Synchronizes user activation state via `chrome.storage.local` across all open tabs.
   - Automatically recovers from routine Chromium speech recognition WebSocket disconnections (`network` error) without turning off the toggle or prompting for permissions.
@@ -220,7 +221,7 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
 2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
-3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
+3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.

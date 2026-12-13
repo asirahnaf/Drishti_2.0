@@ -1163,6 +1163,8 @@
         toast: (m, ms) => sidebar.toast(m, ms),
         startAudioProcessor: () => gaze?.startAudio?.(),
         stopAudioProcessor: () => gaze?.stopAudio?.(),
+        // Listen in Tara's extension frame: the microphone is allowed once, not per site.
+        frame: gaze?.speechStart ? gaze : null,
       });
 
       // voiceWanted = the user's saved choice (shared by all tabs). Only the VISIBLE
