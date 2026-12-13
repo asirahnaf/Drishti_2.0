@@ -316,6 +316,10 @@
     if (new RegExp(`^(?:(?:show|view|display|see|open)(?: me)?(?: the)? )?(?:link |lynx )?${LINK_WORD}$`).test(text)) {
       return { action: "show-links", toast: "🔗 Showing link numbers..." };
     }
+    // Links by gaze (the sidebar's Links drawer): "links menu", "open links menu", "pick a link".
+    if (/^(?:open (?:the )?)?links? (?:menu|picker)$|^(?:pick|choose) (?:a )?link$/.test(text)) {
+      return { action: "links-menu", toast: "🔗 Links menu" };
+    }
     if (new RegExp(`^(?:hide|cancel|clear|close)(?: the)?(?: ${LINK_WORD})?$`).test(text)) {
       return { action: "hide-links", toast: "🔗 Hiding link hints" };
     }

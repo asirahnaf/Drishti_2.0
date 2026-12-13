@@ -367,3 +367,11 @@ test("results card: other commands still work; without a card 'close' keeps its 
   assert.equal(parseCommand("close").action, "hide-links");
   assert.notEqual(parseCommand("ok").action, "card-close");
 });
+
+// --- Links by gaze (Links drawer) -------------------------------------------------
+test("links menu phrases open the Links drawer; 'show links' still numbers links", () => {
+  for (const t of ["links menu", "open links menu", "open the link menu", "pick a link", "choose link"]) {
+    assert.equal(parseCommand(t).action, "links-menu", t);
+  }
+  assert.equal(parseCommand("show links").action, "show-links");
+});

@@ -234,12 +234,21 @@
         return;
       }
 
+      // Links drawer tiles (link-picker.js): areas, numbered links, More / Areas / Close
+      if (zone.id.startsWith("lnk-")) {
+        window.Drishti?.linkPickerInstance?.fire(zone.id);
+        return;
+      }
+
       switch (zone.id) {
         case "up":
           window.scrollBy({ top: -0.8 * window.innerHeight, behavior: "smooth" });
           break;
         case "down":
           window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
+          break;
+        case "links":
+          window.Drishti?.linkPickerInstance?.open(); // links by gaze: areas → numbered links
           break;
         case "talk":
           sidebar.toggleAac(); // opens the phrase drawer; its Close tile brings these back
@@ -665,6 +674,9 @@
           : `⏱️ Dwell time is already the ${cmd.op === "slower" ? "longest" : "shortest"} (${secs(after)})`, 3000);
         break;
       }
+      case "links-menu":
+        window.Drishti?.linkPickerInstance?.open();
+        break;
       case "card-close":
       case "card-not-now":
         // Calibration / accuracy results card (gaze.js): "not now" skips the offered calibration.
@@ -756,7 +768,10 @@
       dwell = new DwellEngine({
         dwellMs: settings.dwellMs,
         cooldownMs: settings.cooldownMs,
-        onState: (info) => sidebar.renderDwell(info),
+        onState: (info) => {
+          sidebar.renderDwell(info);
+          window.Drishti?.linkPickerInstance?.hover(info.zoneId); // highlight the link / area on the page
+        },
         onFire: (() => {
           const fire = makeFireHandler(sidebar);
           return (zone) => { noteDwell(zone); fire(zone); };
@@ -780,6 +795,17 @@
       e.preventDefault();
       run();
     });
+
+    // Links by gaze: the "Links" button opens a drawer of areas, then numbered links.
+    if (window.Drishti.LinkPicker) {
+      const picker = new window.Drishti.LinkPicker({
+        sidebar,
+        toast: (m, ms) => sidebar.toast(m, ms),
+        onTiles: () => dwell.setZones(sidebar.getZones()),
+      });
+      window.Drishti.linkPickerInstance = picker;
+      sidebar.onLinksClosedByAac(() => picker.close());
+    }
 
     // Dwell time is user-adjustable (settings page or voice): every open tab follows
     // a change at once, without a reload.
