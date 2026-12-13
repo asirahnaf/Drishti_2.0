@@ -9,10 +9,11 @@
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
 
-  // 3 large essential targets: Up, Quick Talk, Down. Each takes a third of the button area.
-  // Quick Talk's id must NOT start with "aac-": that prefix routes a fire to a phrase tile.
+  // 4 large essential targets: Up, Links, Quick Talk, Down. Each takes a quarter of the button area.
+  // Ids must NOT start with "aac-" or "lnk-": those prefixes route a fire to a drawer tile.
   const BUTTONS = [
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
+    { id: "links", label: "Links", glyph: "🔗", hint: "Choose a link on the page by gaze" },
     { id: "talk", label: "Quick Talk", glyph: "🗣️", hint: "Open Quick Talk phrases" },
     { id: "down", label: "Down", glyph: "▼", hint: "Scroll down" },
   ];
@@ -140,6 +141,14 @@
     @keyframes speaking-pulse {
       0% { transform: scale(1.0); opacity: 0.85; }
       100% { transform: scale(1.45); opacity: 1; }
+    }
+    /* Links drawer tiles: number + up to two lines of the link's text */
+    .btn.link-tile { gap: 3px; padding: 4px 5px; }
+    .btn.link-tile .glyph { font-size: 22px; font-weight: 800; }
+    .btn.link-tile .label {
+      font-size: 11.5px; line-height: 1.2; text-align: center; max-width: 100%;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      overflow-wrap: anywhere;
     }
     .group-wrap {
       flex: 1 1 0; display: flex; flex-direction: column; gap: 5px; width: 100%; min-height: 0;
@@ -280,6 +289,14 @@
       wrap.appendChild(aacGroup);
       this.aacGroup = aacGroup;
 
+      // 5. Links drawer (tiles change with the page: link-picker.js fills it)
+      const linkGroup = document.createElement("div");
+      linkGroup.className = "group-wrap link-group";
+      linkGroup.style.display = "none";
+      wrap.appendChild(linkGroup);
+      this.linkGroup = linkGroup;
+      this.linkTiles = null;
+
       this.root.append(style, wrap);
 
       // Toast for visible action feedback (copied link, reading aloud, etc.).
@@ -298,11 +315,11 @@
 
     /** Zones for the dwell engine: id + a live getRect() (recomputed each hit-test). */
     getZones() {
-      const activeList = this.isAacOpen
-        ? (window.Drishti?.AAC_PHRASES || [])
-        : BUTTONS;
+      const activeList = this.linkTiles
+        ? this.linkTiles
+        : this.isAacOpen ? (window.Drishti?.AAC_PHRASES || []) : BUTTONS;
 
-      const groupEl = this.isAacOpen ? this.aacGroup : this.navGroup;
+      const groupEl = this.linkTiles ? this.linkGroup : this.isAacOpen ? this.aacGroup : this.navGroup;
       const groupRect = groupEl?.getBoundingClientRect();
 
       return activeList.map((b) => ({
@@ -478,9 +495,42 @@
     /** Open or close AAC phrase drawer. */
     setAacOpen(open) {
       this.isAacOpen = !!open;
-      if (this.navGroup) this.navGroup.style.display = this.isAacOpen ? "none" : "flex";
-      if (this.aacGroup) this.aacGroup.style.display = this.isAacOpen ? "flex" : "none";
+      if (this.isAacOpen && this.linkTiles) this._onLinksClosedByAac?.(); // one drawer at a time
+      this._showGroup();
       this._onAacToggle?.(this.isAacOpen);
+    }
+
+    /** Which button group is visible: links drawer, Quick Talk drawer, or the main buttons. */
+    _showGroup() {
+      const which = this.linkTiles ? "links" : this.isAacOpen ? "aac" : "nav";
+      if (this.navGroup) this.navGroup.style.display = which === "nav" ? "flex" : "none";
+      if (this.aacGroup) this.aacGroup.style.display = which === "aac" ? "flex" : "none";
+      if (this.linkGroup) this.linkGroup.style.display = which === "links" ? "flex" : "none";
+    }
+
+    /** Fill the links drawer with these tiles ({id, glyph, label, hint}); null closes it. */
+    setLinkTiles(tiles) {
+      for (const id of [...this.buttons.keys()]) if (id.startsWith("lnk-")) this.buttons.delete(id);
+      this.linkGroup.replaceChildren();
+      this.linkTiles = tiles && tiles.length ? tiles : null;
+      for (const t of this.linkTiles || []) {
+        // Link text comes from the web page: build the tile empty, then set it as TEXT
+        // (never through innerHTML), so a page can't inject markup into Tara's sidebar.
+        const el = this._createButtonEl({ id: t.id, label: "", glyph: "", hint: "" });
+        el.classList.add("link-tile");
+        el.querySelector(".label").textContent = t.label;
+        el.querySelector(".glyph").textContent = t.glyph;
+        el.setAttribute("aria-label", `${t.glyph}: ${t.label}`);
+        el.title = t.hint || t.label;
+        this.linkGroup.appendChild(el);
+        this.buttons.set(t.id, { el, ringFill: el.querySelector(".ring-fill") });
+      }
+      this._showGroup();
+    }
+
+    /** Called when opening Quick Talk closes the links drawer (content.js closes the picker). */
+    onLinksClosedByAac(fn) {
+      this._onLinksClosedByAac = fn;
     }
 
     /** Toggle AAC phrase drawer. */

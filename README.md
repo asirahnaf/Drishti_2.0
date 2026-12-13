@@ -23,7 +23,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Quick Talk · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -61,13 +61,15 @@ flowchart TD
     Sidebar --> ScrollUp
     Sidebar --> ScrollDown
     Sidebar -->|"Quick Talk (dwell)"| AAC
+    Sidebar -->|"Links (dwell)"| LinkPick["Links by Gaze<br/>Area A–D → numbered link"]
+    LinkPick --> ClickHint
 
     AAC --> SpeakAAC
     Hints --> ClickHint
     Dictation --> SendPost
 
     classDef done fill:#1f7a3d,stroke:#2ecc71,color:#ffffff;
-    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
+    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,LinkPick,AAC,Dictation,ScrollUp,ScrollDown,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
 ```
 
 ---
@@ -136,10 +138,17 @@ flowchart TD
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles. While the camera starts and calibrates, the Gaze toggle shows an amber **"Gaze on"**; it turns green when tracking is ready, or back to **"Gaze off"** if calibration is cancelled (`Esc`).
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
-- 3 primary utility targets (each occupying a third of the sidebar's button area):
+- 4 primary utility targets (each occupying a quarter of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
+  - **`Links` (🔗):** Click links by gaze alone (see below).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+- **Links by gaze** ([`link-picker.js`](src/content/link-picker.js)): links are too small to dwell on directly with a webcam, so the **Links** button opens a drawer in two steps.
+  1. **Area:** the screen is split into 4 bands, shaded on the page and labelled **A–D**; the sidebar shows one big tile per band that has links (e.g. *"A Top · 12"*). Dwell the band your link is in. With 5 or fewer links on screen this step is skipped.
+  2. **Link:** up to 5 tiles numbered **1–5**, matching big numbered badges on the page; **More** shows the next 5 in that band, **Areas** goes back. Dwelling a tile clicks its link (text fields get focus, for dictation).
+  - Links in the main content come first; menus, headers, footers and side panels last. Duplicate addresses are shown once.
+  - While a tile fills, its band or link is highlighted on the page, so you see what will open. **Next screen** scrolls down and rescans.
+  - A 48-link screen takes at most about 5 dwells. Voice users can still say *"show links"* / *"click 34"*; *"links menu"* opens this drawer.
 - **Adjustable dwell time** (default 0.75 s, range 0.5–2.0 s): a slider on the Tara settings page ([`options.html`](src/options/options.html)), or by voice *"dwell slower"* / *"dwell faster"* (±0.25 s). Shorter is quicker but misfires more easily; longer suits tremor or a shaky pointer. Every open tab picks up a change at once.
 - Sharing the page link is available by voice and keyboard (no sidebar button), via [`share.js`](src/content/share.js):
   - *"Copy link"* copies the page link to the clipboard.
@@ -220,7 +229,7 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
+2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
@@ -254,6 +263,7 @@ src/
 │   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
 │   ├── hud.js                    Tracking-quality HUD card
 │   ├── shortcuts.js              The one list of Alt shortcuts & their key matching (unit-tested)
+│   ├── link-picker.js            Links by gaze: screen areas → numbered link tiles (unit-tested helpers)
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
