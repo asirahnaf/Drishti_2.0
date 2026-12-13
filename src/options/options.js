@@ -59,7 +59,7 @@
   $("test").addEventListener("click", () => {
     const v = readForm();
     if (!v) return;
-    window.open(whatsappUrl(v.phone, "Test message from Drishti 2.0"), "_blank", "noopener");
+    window.open(whatsappUrl(v.phone, "Test message from Tara"), "_blank", "noopener");
     status("WhatsApp opened in a new tab. Close it without sending if this was just a test.", "ok");
   });
 

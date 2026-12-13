@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Drishti 2.0 — Gaze + Voice Browser Companion",
+  "name": "Tara — Gaze + Voice Browser Companion",
   "version": "0.1.0",
   "description": "Hands-free browsing for motor-impaired users: 3 large gaze buttons + voice, instead of a gaze keyboard.",
   "minimum_chrome_version": "116",
@@ -64,6 +64,6 @@
   },
 
   "action": {
-    "default_title": "Drishti 2.0"
+    "default_title": "Tara"
   }
 }

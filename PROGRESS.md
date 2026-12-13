@@ -1,4 +1,6 @@
-# Drishti 2.0 — Progress & Resume Notes
+# Tara — Progress & Resume Notes
+
+> **Renamed (2026-12-13):** the project is now **Tara** (formerly the working name *Project Drishti*). Users see "Tara" (extension name, settings page, toasts, saved files `tara-*.csv` / `tara-screenshot-*.png`, wake word "Hey Tara"). Internal identifiers keep `drishti` on purpose — `window.Drishti`, the `drishti:settings` storage key, `drishti:*` message types, the `drishti-gaze` port and the `drishti` IndexedDB — so saved settings and calibrations survive the rename. Older notes below still say Drishti.
 
 **Last worked:** 2026-12-08
 **Resume at:** item 7 (measurement phase / user study) in the review-fix plan below. Gaze, calibration with validation, head mode, voice, link hints, dictation, Quick Talk and the tracking-quality HUD are all built and merged to `main`.

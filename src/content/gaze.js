@@ -26,7 +26,7 @@
   const RESULT_MS = 8000;       // how long the accuracy card stays up (Space/Esc closes it)
   const RING_LEN = 125.66;      // circumference of the progress ring (r = 20)
   let runCounter = 0;
-  /** ID of one validation run; ties the card, drishti-accuracy and drishti-samples rows together. */
+  /** ID of one validation run; ties the card, tara-accuracy and tara-samples rows together. */
   const newRunId = () => `r${Date.now().toString(36)}-${(++runCounter).toString(36)}`;
   const HOLD_TEXT = {
     "no-face": "can't see your face, check the camera",

@@ -109,9 +109,9 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case MSG.SAVE_FILE: {
-      // Only plain-text exports with a safe, Drishti-prefixed file name.
+      // Only plain-text exports with a safe, "tara-"-prefixed file name.
       const name = String(message.filename || "");
-      if (!/^drishti-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
+      if (!/^tara-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
         sendResponse({ ok: false, error: "invalid export" });
         return false;
       }
@@ -162,7 +162,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         if (ext.downloads) {
-          const filename = `drishti-screenshot-${Date.now()}.png`;
+          const filename = `tara-screenshot-${Date.now()}.png`;
           ext.downloads.download({ url: dataUrl, filename, saveAs: false }, (downloadId) => {
             const dlErr = ext.runtime.lastError;
             if (dlErr) {

@@ -167,6 +167,8 @@ check([
   ["caregiver settings", { action: "open-settings" }],
   ["open caregiver number", { action: "open-settings" }],
   ["open drishti settings", { action: "open-settings" }],
+  ["open tara settings", { action: "open-settings" }],
+  ["tara settings", { action: "open-settings" }],
   ["settings", { action: "open-settings" }],
   // what speech recognition actually returns (singular, possessive, "options")
   ["caregiver setting", { action: "open-settings" }],
@@ -306,7 +308,16 @@ check([
   ["done", { action: "dictation-exit" }],
   ["scroll down to see more", { action: "dictation-input", text: "scroll down to see more" }],
   ["Hello, how are you?", { action: "dictation-input", text: "Hello, how are you?" }],
+  ["Tara is my name", { action: "dictation-input", text: "Tara is my name" }], // wake word never eats dictated text
 ], D);
+
+// --- Wake word: "Tara" (formerly "Drishti") is ignored in front of a command ----
+check([
+  ["hey tara scroll down", { action: "scroll-down" }],
+  ["tara scroll down", { action: "scroll-down" }],
+  ["ok tara show links", { action: "show-links" }],
+  ["hey drishti scroll down", { action: "scroll-down" }], // old name still works
+]);
 
 // --- Edge cases -----------------------------------------------------------------
 check([

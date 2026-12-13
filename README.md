@@ -1,4 +1,6 @@
-# Project Drishti 2.0
+# Tara
+
+*Formerly **Project Drishti** (working name). Tara (তারা) means both the pupil of the eye and a star.*
 
 **Gaze + Voice Multimodal Browser Companion** — an accessible, hands-free browser extension designed for motor-impaired users (ALS, quadriplegia, cerebral palsy, or temporary motor injury). See [`Drishti_2.0_Plan.md`](./Drishti_2.0_Plan.md) for the original specification.
 
@@ -141,7 +143,7 @@ flowchart TD
   - *"Copy link"* copies the page link to the clipboard.
   - *"Share"* or `Alt + S` opens the browser's share window, else copies the link. Browsers open the share window only after a real key press or click, so by voice it usually copies.
   - *"Send to caregiver"* opens WhatsApp Web in a new tab with the page title and link already typed in a chat to the caregiver's saved number; someone still presses **Send**. *"Share on WhatsApp"* lets you pick the contact instead.
-  - *"Caregiver settings"* opens the Drishti settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
+  - *"Caregiver settings"* opens the Tara settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
@@ -158,7 +160,7 @@ flowchart TD
   - **Saccadic Travel ($> 95\text{px}$):** Smoothing instantly scales to $\alpha = 0.85$ ($180\text{px}/\text{frame}$ slew cap), snapping directly to targets with zero lag.
 - **Strict Mouse Bounds:** Mouse pointer input enforces strict physical element boundaries, completely preventing accidental sidebar dwell fires during ordinary mouse use.
 - **Gaze Smoothing Setting (WebGazer ridge λ):** WebGazer maps 120 eye-image pixel values to screen x/y by ridge regression, and its built-in λ = 10⁻⁵ is effectively none. Say *"smoothing off / low / medium / high"*: λ becomes α × the mean diagonal of XᵀX (α = 0, 0.001, 0.01, 0.1), so the strength is the same whatever the calibration data's scale (a fixed λ such as 10⁻³ would do nothing against a diagonal of ~3·10⁶). Higher = steadier pointer, but too high pulls predictions off target. Default **off** until measured; takes effect at once on the same calibration; each accuracy result, the result card and both logs record the level ([`calibration.js`](src/content/calibration.js) `ridgeLambda`, [`frame.js`](src/gaze/frame.js)).
-- **Gaze Model Solved Once, Not Every Frame:** WebGazer re-solves its ridge regression (a 120 × 120 system, twice: x and y) on every camera frame, although the calibration samples change only when one is added; on the test laptop that was 40–48 ms of each ~200 ms tracker loop. Drishti solves it once per change of the samples or smoothing level and reuses the weights ([`calibration.js`](src/content/calibration.js) `ridgeWeights`: WebGazer's own arithmetic in the same order, so predictions are bit-identical, checked by a unit test against the vendored solver).
+- **Gaze Model Solved Once, Not Every Frame:** WebGazer re-solves its ridge regression (a 120 × 120 system, twice: x and y) on every camera frame, although the calibration samples change only when one is added; on the test laptop that was 40–48 ms of each ~200 ms tracker loop. Tara solves it once per change of the samples or smoothing level and reuses the weights ([`calibration.js`](src/content/calibration.js) `ridgeWeights`: WebGazer's own arithmetic in the same order, so predictions are bit-identical, checked by a unit test against the vendored solver).
 
 ### 9. Head Motion Tracking Mode ([`frame.js`](src/gaze/frame.js), [`sidebar.js`](src/content/sidebar.js))
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
@@ -196,7 +198,7 @@ flowchart TD
 
 ## Load & Test the Extension
 
-Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
+Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Installation
 1. Open your browser's extensions page:
@@ -204,12 +206,12 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - Edge: `edge://extensions`
 2. Enable **Developer mode** (top-right or left sidebar).
 3. Click **Load unpacked** and select this directory (the root folder containing `manifest.json`).
-4. **Project Drishti 2.0** will appear in your extensions list.
+4. **Tara — Gaze + Voice Browser Companion** will appear in your extensions list.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
 2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
-3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like:
+3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
@@ -245,7 +247,7 @@ src/
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Drishti settings page: caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers
