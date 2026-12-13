@@ -736,6 +736,18 @@
       return;
     }
 
+    // Keyboard shortcuts: ONE listener; the list (and matching rules) live in
+    // shortcuts.js. Each feature below registers its action with onShortcut().
+    const shortcutActions = {};
+    const onShortcut = (key, fn) => { shortcutActions[key] = fn; };
+    window.addEventListener("keydown", (e) => {
+      const key = window.Drishti?.matchShortcut?.(e);
+      const run = key && shortcutActions[key];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    });
+
     // Dwell time is user-adjustable (settings page or voice): every open tab follows
     // a change at once, without a reload.
     window.Drishti.dwellInstance = dwell;
@@ -1160,42 +1172,26 @@
 
       sidebar.onVoiceToggle(toggleVoice);
 
-      // Quick keyboard shortcut Alt+V to toggle voice
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "v" || e.key === "V")) {
-          e.preventDefault();
-          toggleVoice();
-        }
+      // Alt+V: toggle voice
+      onShortcut("V", toggleVoice);
+
+      // Alt+H: pin / unpin the tracking-quality panel
+      onShortcut("H", () => {
+        handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
       });
 
-      // Quick keyboard shortcut Alt+H to pin / unpin the tracking-quality panel
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "h" || e.key === "H")) {
-          e.preventDefault();
-          handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
-        }
-      });
+      // Alt+C: re-center pointer / head pose
+      onShortcut("C", () => gaze?.recenter());
 
-      // Quick keyboard shortcut Alt+C to re-center pointer / head pose
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "c" || e.key === "C")) {
-          e.preventDefault();
-          gaze?.recenter();
-        }
-      });
-
-      // Quick keyboard shortcut Alt+M to toggle tracking mode (Eye Gaze vs Head Motion)
-      window.addEventListener("keydown", async (e) => {
-        if (e.altKey && (e.key === "m" || e.key === "M")) {
-          e.preventDefault();
-          const next = gaze?.trackingMode === "head" ? "gaze" : "head";
-          gaze?.setTrackingMode(next);
-          sidebar.setTrackingMode(next);
-          try {
-            await send(MSG.SET_SETTINGS, { patch: { trackingMode: next } });
-          } catch (_) {}
-          sidebar.toast(next === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
-        }
+      // Alt+M: toggle tracking mode (Eye Gaze vs Head Motion)
+      onShortcut("M", async () => {
+        const next = gaze?.trackingMode === "head" ? "gaze" : "head";
+        gaze?.setTrackingMode(next);
+        sidebar.setTrackingMode(next);
+        try {
+          await send(MSG.SET_SETTINGS, { patch: { trackingMode: next } });
+        } catch (_) {}
+        sidebar.toast(next === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
       });
 
       // Real-time multi-tab synchronization of voice state
@@ -1228,13 +1224,8 @@
       window.Drishti.hintsInstance = hints;
       window.__drishti.hints = hints;
 
-      // Quick keyboard shortcut Alt+L to toggle link hints
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "l" || e.key === "L")) {
-          e.preventDefault();
-          hints.toggle();
-        }
-      });
+      // Alt+L: toggle link hints
+      onShortcut("L", () => hints.toggle());
     }
 
     // AAC Quick-Reply Speech Engine
@@ -1254,13 +1245,8 @@
         }
       });
 
-      // Quick keyboard shortcut Alt+A to toggle AAC mode
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "a" || e.key === "A")) {
-          e.preventDefault();
-          sidebar.toggleAac();
-        }
-      });
+      // Alt+A: toggle the Quick Talk (AAC) drawer
+      onShortcut("A", () => sidebar.toggleAac());
     }
 
     // Social Media Voice Dictation & Gaze Confirmation Guardrail
@@ -1274,23 +1260,13 @@
       window.Drishti.dictationInstance = dictation;
       window.__drishti.dictation = dictation;
 
-      // Quick keyboard shortcut Alt+D to toggle dictation on active input
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "d" || e.key === "D")) {
-          e.preventDefault();
-          startDictationOnPage(sidebar);
-        }
-      });
+      // Alt+D: dictation on the active input
+      onShortcut("D", () => startDictationOnPage(sidebar));
     }
 
-    // Quick keyboard shortcut Alt+S to share the page. A key press lets the browser
-    // open the share sheet (voice cannot); if it can't, the link is copied.
-    window.addEventListener("keydown", (e) => {
-      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "s" || e.key === "S")) {
-        e.preventDefault();
-        shareLink(sidebar);
-      }
-    });
+    // Alt+S: share the page. A key press lets the browser open the share sheet
+    // (voice cannot); if it can't, the link is copied.
+    onShortcut("S", () => shareLink(sidebar));
   }
 
   if (document.readyState === "loading") {

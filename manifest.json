@@ -28,6 +28,7 @@
         "src/content/quality.js",
         "src/content/hud.js",
         "src/content/like-match.js",
+        "src/content/shortcuts.js",
         "src/content/share.js",
         "src/content/content.js"
       ],
