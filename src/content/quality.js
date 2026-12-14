@@ -168,6 +168,9 @@
     "click_n", "click_err_px", "click_shift_dx", "click_shift_dy", "bubble_px",
     // plan item G: smoothing level and the ridge λ it produced (at the end: old logs still parse)
     "smoothing", "ridge_lambda",
+    // steady pointer (gaze-filter.js): the pointer's median frame-to-frame step AFTER the
+    // fixation filter (compare precision_px, before it), its radius and the noise σ it measured
+    "steady_px", "fix_radius_px", "noise_sigma_px",
   ];
   const num = (v, dp = 3) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : "");
 
@@ -187,6 +190,7 @@
       num(raw.offsetDx, 1), num(raw.offsetDy, 1), num(raw.modelEpoch, 0), num(raw.measuredPx, 1), raw.measuredSource || "",
       num(raw.clickN, 0), num(raw.clickErrPx, 1), num(raw.clickShiftDx, 1), num(raw.clickShiftDy, 1), num(raw.bubblePx, 0),
       raw.smoothing || "", Number.isFinite(raw.ridgeLambda) ? Number(raw.ridgeLambda.toPrecision(3)) : "",
+      num(raw.steadyPx, 1), num(raw.fixRadiusPx, 0), num(raw.noiseSigmaPx, 1),
     ];
     return cells.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",");
   }

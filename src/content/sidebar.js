@@ -15,6 +15,7 @@
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
     { id: "links", label: "Links", glyph: "🔗", hint: "Choose a link on the page by gaze" },
     { id: "talk", label: "Quick Talk", glyph: "🗣️", hint: "Open Quick Talk phrases" },
+    { id: "more", label: "More", glyph: "☰", hint: "Back, tabs, pause, voice, full screen" },
     { id: "down", label: "Down", glyph: "▼", hint: "Scroll down" },
   ];
 
@@ -510,7 +511,7 @@
 
     /** Fill the links drawer with these tiles ({id, glyph, label, hint}); null closes it. */
     setLinkTiles(tiles) {
-      for (const id of [...this.buttons.keys()]) if (id.startsWith("lnk-")) this.buttons.delete(id);
+      for (const t of this.linkTiles || []) this.buttons.delete(t.id); // the previous drawer's tiles
       this.linkGroup.replaceChildren();
       this.linkTiles = tiles && tiles.length ? tiles : null;
       for (const t of this.linkTiles || []) {
@@ -526,6 +527,16 @@
         this.buttons.set(t.id, { el, ringFill: el.querySelector(".ring-fill") });
       }
       this._showGroup();
+    }
+
+    /** Same as clicking the Voice toggle (the More drawer's Voice tile). */
+    toggleVoice() { this._onVoiceToggle?.(); }
+
+    /** Same as clicking the Eye Gaze / Head Motion pill (the More drawer's mode tile). */
+    toggleMode() {
+      const next = this.trackingMode === "head" ? "gaze" : "head";
+      this.setTrackingMode(next);
+      this._onModeToggle?.(next);
     }
 
     /** Called when opening Quick Talk closes the links drawer (content.js closes the picker). */

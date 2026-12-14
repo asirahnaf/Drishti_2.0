@@ -23,7 +23,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · More · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -134,15 +134,17 @@ flowchart TD
   - Features a **1.5-second SVG Circular Dwell Ring** on `[Confirm & Send]`.
   - Fixating gaze or hovering on the button fills the green dwell progress ring before submitting the form or pressing `Enter`, protecting motor-impaired users from premature accidental sends.
 
-### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
+### 6. Big-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles. While the camera starts and calibrates, the Gaze toggle shows an amber **"Gaze on"**; it turns green when tracking is ready, or back to **"Gaze off"** if calibration is cancelled (`Esc`).
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
-- 4 primary utility targets (each occupying a quarter of the sidebar's button area):
-  - **`Up` (▲):** Smooth page scroll up (-80% viewport).
+- 5 primary utility targets (each occupying a fifth of the sidebar's button area):
+  - **`Up` (▲) / `Down` (▼):** Smooth scroll by 80% of a screen, of **the part of the page you last looked at** ([`scroll.js`](src/content/scroll.js)). In WhatsApp Web, Gmail, Facebook chats and most web apps the window itself doesn't scroll, a panel inside it does (the chat list, the messages): Tara scrolls the panel under the last point you looked at before your eyes went to the sidebar, else the page, else the biggest panel on screen that can still move. Voice *"scroll down"* / *"scroll up"* works the same way.
   - **`Links` (🔗):** Click links by gaze alone (see below).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
-  - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+  - **`More` (☰):** A drawer for things that used to need voice or a hand ([`more-menu.js`](src/content/more-menu.js)): **Back**, **Next tab**, **Close tab**, **Pause**, **Voice on/off**, **Eye mode / Head mode**, and **Exit full screen** (shown first, only while something is full screen). **Close** brings the big buttons back.
+    - **Pause** is for resting your eyes on the screen (a video, a long read): every tile stops reacting except one big **Resume** tile. Look at it to carry on.
+- **Full screen keeps the sidebar:** a full-screen video or page used to hide Tara completely, and leaving full screen needs Esc. Now the sidebar moves inside the full-screen part (YouTube's player, for example) and moves back afterwards; **More → Exit full screen** leaves it. A bare video or embedded frame can't hold the sidebar, so while gaze is on, Tara leaves that kind of full screen at once rather than strand you in it.
 - **Links by gaze** ([`link-picker.js`](src/content/link-picker.js)): links are too small to dwell on directly with a webcam, so the **Links** button opens a drawer in two steps.
   1. **Area:** the screen is split into 4 bands, shaded on the page and labelled **A–D**; the sidebar shows one big tile per band that has links (e.g. *"A Top · 12"*). Dwell the band your link is in. With 5 or fewer links on screen this step is skipped.
   2. **Link:** up to 5 tiles numbered **1–5**, matching big numbered badges on the page; **More** shows the next 5 in that band, **Areas** goes back. Dwelling a tile clicks its link (text fields get focus, for dictation).
@@ -169,7 +171,15 @@ flowchart TD
 - Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
 - **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
-### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
+### 8. Steady Pointer: Fixation Filter for Eye Gaze ([`gaze-filter.js`](src/content/gaze-filter.js)) and Accela Filter for Head Motion ([`content.js`](src/content/content.js))
+- **Why:** webcam gaze points jump 40–130 px from frame to frame even while the eyes are still (WebGazer's own Kalman filter is off). The Accela filter below treated any jump over 65 px as a real eye movement and followed it, so most of that noise reached the pointer.
+- **Fixation filter (eye gaze):** eyes rest on a spot, then jump. While the points stay within a radius of the current fixation, the pointer is the **average** of its recent points (up to 20, ≤ 0.9 s), so noise cancels and the pointer holds still. When **3 points in a row** agree on a place outside the radius, it is a real eye movement: a new fixation starts there at once. A single wild point (a blink, a glint) is ignored. A shorter hop inside the radius, like moving to the next sidebar button, is followed once the latest 6 points clearly agree on the new place.
+- **Adapts to the camera:** the radius is 2.8 × the noise it measures continuously (σ from the median frame-to-frame step), kept between 90 and 240 px: steady in poor light, quick in good light. After 0.4 s without gaze points it starts afresh.
+- **Simulation** (5 min of looking at targets with Gaussian noise plus 3% outliers at 30 fps): at σ = 50 px the pointer's shake (median frame-to-frame step while looking at one spot) fell from **67 px to 3.5 px**, and the time to settle on a new target from 1.7 s to 0.07 s (median). At σ = 110 px: 145 px → 7 px. Real webcam noise may also drift slowly, which a filter can't remove; that is calibration's job.
+- **In Edge:** 2 s of synthetic σ = 50 px gaze aimed at the Down button gave a pointer shake of 4 px with the fixation filter vs 63 px with the old one, and 44/50 vs 34/50 points inside the button.
+- **Glides, doesn't teleport:** the filter decides *where* the pointer is; a glide ([`gaze-filter.js`](src/content/gaze-filter.js) `Glide`) animates it there on every screen refresh (not the ~30 fps camera), easing in with a 45 ms time constant: about 90% of the way in 0.1 s, landed within 2 px in about a quarter second. The drawn pointer and the dwell point both follow the glide, so what you see is what fills; passing over a button on the way can't fire it (a dwell takes 0.75 s). The first point, and the first after a pause, appear at once. In Edge, a 680 px jump now plays out over ~12 frames (largest single-frame step 139 px, shrinking each frame) instead of one.
+- **Shown and logged:** the tracking panel shows *"shake 78 → 4 px"* (before and after the filter); the tracking log adds `steady_px`, `fix_radius_px` and `noise_sigma_px` at the end of each row.
+- **Head Motion mode keeps the Accela filter** (head tracking is far less noisy):
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
   $$\alpha = \alpha_{\min} + (\alpha_{\max} - \alpha_{\min}) \cdot \left(\frac{\text{dist} - D_{\text{deadband}}}{D_{\text{saccade}} - D_{\text{deadband}}}\right)^{1.5}$$
   - **Stationary / Button Dwell ($\le 3.5\text{px}$):** Deadband freezes sensor noise and micro-tremors completely, preventing jitter and accidental dwell drops.
@@ -197,6 +207,15 @@ flowchart TD
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
 
 ---
+
+### 12. Tara Start Page ([`start.html`](src/start/start.html), [`start.js`](src/start/start.js))
+The browser's own new-tab page can't run extensions, so a gaze-only user who opened the browser or a new tab had no sidebar. Tara replaces the new-tab page with its own (the browser opens it at startup too, unless set to reopen old tabs).
+- **The whole of Tara runs there:** the page loads the same scripts the extension adds to websites, so the sidebar, gaze, voice, dwell time and head sensitivity work as on any site. A test keeps its script list in step with `manifest.json`.
+- **Big tiles, opened by dwell** (gaze, head or mouse) or a click: **Search the web**, six favourite sites, **Quick Talk** and **Calibrate**. A green ring fills around a tile as you look at it; looking away cancels.
+  - **Search:** look at it, then say what to find and *"send"*. Saying *"search for cricket scores"* works from anywhere on the page. Results come from Google.
+  - **Sites:** YouTube, Google, Wikipedia, WhatsApp, Facebook and BBC News by default. A carer can change them under **Start page tiles** on the Tara settings page ([`options.html`](src/options/options.html)): up to six, web addresses only (never `javascript:` or `file:`). Icons are the browser's own saved icon for the site (the `favicon` permission), or a big letter for a site not yet visited.
+- **Calm and readable:** a large clock and greeting, Gaze / Voice status chips, a rotating voice tip, dark high-contrast colours; animation stops for people whose system asks for reduced motion.
+- **First-time hint:** *"Look at a tile for a moment to open it"*, with a small tile that fills to show how. It goes away once a tile has been opened.
 
 ## Keyboard Shortcuts
 
@@ -226,10 +245,11 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 2. Enable **Developer mode** (top-right or left sidebar).
 3. Click **Load unpacked** and select this directory (the root folder containing `manifest.json`).
 4. **Tara — Gaze + Voice Browser Companion** will appear in your extensions list.
+5. **Open a new tab once (needs a hand, one time only).** Tara replaces the new-tab page, and the browser asks whether to keep that: in Edge choose **Keep changes**; in Chrome, keep it when the *"Change back to Google?"* bar appears. After that, the browser and every new tab open on Tara's start page.
 
 ### Usage
-1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number.
+1. Open a new tab for Tara's start page and dwell on a tile, or open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
+2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, `More`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number. Use **More** to go Back, switch or close tabs, pause, switch voice or Eye/Head mode, or leave full screen.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
@@ -256,6 +276,7 @@ src/
 │   ├── calibration.js            Calibration & validation maths (shared with the gaze frame)
 │   ├── drift.js                  Accuracy-drift estimate from button fires & clicks
 │   ├── gaze.js                   Content-side gaze controller, calibration & validation UI
+│   ├── gaze-filter.js            Steady pointer: fixation filter for eye gaze (unit-tested)
 │   ├── voice-parser.js           Phonetic voice-command parser (pure, unit-tested)
 │   ├── voice.js                  Web Speech engine & silence auto-recovery
 │   ├── hints.js                  Vimium-style numbered link hint badges & speech click dispatcher
@@ -264,11 +285,17 @@ src/
 │   ├── hud.js                    Tracking-quality HUD card
 │   ├── shortcuts.js              The one list of Alt shortcuts & their key matching (unit-tested)
 │   ├── link-picker.js            Links by gaze: screen areas → numbered link tiles (unit-tested helpers)
+│   ├── scroll.js                 Up / Down scroll the panel you last looked at (choice logic unit-tested)
+│   ├── more-menu.js              The More drawer: Back, tabs, Pause / Resume, Voice, Eye/Head, Exit full screen
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
+├── start/
+│   ├── start.html                Tara start page (new tab): loads Tara's scripts + big site / Search / Quick Talk tiles
+│   ├── start.css
+│   └── start.js                  Start page tiles, clock, hint; pure helpers unit-tested
 ├── options/
-│   ├── options.html              Tara settings page: dwell time, head sensitivity, caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, head sensitivity, start page tiles, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers

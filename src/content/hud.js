@@ -241,6 +241,10 @@
         const cam = Number(raw?.camFps);
         if (Number.isFinite(cam)) parts.push(`camera ${Math.round(cam)} fps`);
       }
+      // Steady pointer (eye gaze): the raw shake vs what is left after the fixation filter.
+      if (Number.isFinite(raw?.steadyPx) && Number.isFinite(raw?.precisionPx)) {
+        parts.push(`shake ${Math.round(raw.precisionPx)} → <b>${Math.round(raw.steadyPx)} px</b>`);
+      }
       if (info.eyes) {
         const eyeIssue = q.issues.find((i) => i.code === "one-eye" || i.code === "eyes-closed");
         const pips = info.eyes.map((open) => (open ? "●" : "○")).join("");
