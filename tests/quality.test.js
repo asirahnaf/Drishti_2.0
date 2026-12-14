@@ -158,11 +158,22 @@ test("CSV row logs where each frame's time goes (camera fps, loop rate, model co
 
 test("tracking log: smoothing level and ridge λ at the end", () => {
   const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
-  assert.deepEqual(CSV_COLUMNS.slice(-2), ["smoothing", "ridge_lambda"]);
+  const at = CSV_COLUMNS.indexOf("smoothing");
+  assert.deepEqual(CSV_COLUMNS.slice(at, at + 2), ["smoothing", "ridge_lambda"]);
   const cells = csvRow({ mode: "gaze", faceFound: true, smoothing: "medium", ridgeLambda: 32145.678 }, null).split(",");
   assert.equal(cells.length, CSV_COLUMNS.length);
   assert.equal(cells[CSV_COLUMNS.indexOf("smoothing")], "medium");
   assert.equal(cells[CSV_COLUMNS.indexOf("ridge_lambda")], "32100");
   const blank = csvRow({ mode: "head" }, null).split(",");
   assert.equal(blank[CSV_COLUMNS.indexOf("ridge_lambda")], "");
+});
+
+test("tracking log: the machine behind the figures at the end (GPU, CPU cores, battery)", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  assert.deepEqual(CSV_COLUMNS.slice(-3), ["gpu", "cpu_cores", "on_battery"]);
+  const gpu = "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)";
+  const row = csvRow({ mode: "head", gpu, cpuCores: 8, onBattery: true }, null);
+  assert.ok(row.endsWith(`,"${gpu}",8,1`), "a GPU name with commas is quoted, not split");
+  assert.ok(csvRow({ mode: "head", onBattery: false }, null).endsWith(",,,0"));
+  assert.ok(csvRow({ mode: "head" }, null).endsWith(",,,"), "unknown → empty");
 });

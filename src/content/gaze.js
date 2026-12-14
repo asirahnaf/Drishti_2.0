@@ -142,7 +142,7 @@
      * @param {()=>void} [opts.onPointerStop] the tracker stopped driving the pointer (face lost,
      *   tracking off, calibration/accuracy overlay open): drop its last point so nothing dwells
      */
-    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", toast }) {
+    constructor({ onGaze, onCalibComplete, onAudioState, onQuality, onValidation, onRestored, onPointerStop, trackingMode = "gaze", smoothing = "off", camera = "high", toast }) {
       this.onGaze = onGaze || (() => {});
       this.onQuality = onQuality || (() => {});
       this.onValidation = onValidation || (() => {});
@@ -170,6 +170,9 @@
       this.trackingMode = trackingMode; // "gaze" or "head"
       // Plan item G: WebGazer ridge smoothing level (off / low / medium / high).
       this.smoothing = CAL ? CAL.smoothingLevel(smoothing) : "off";
+      // Speed step S: camera resolution, "high" (1280×720) or "low" (640×480).
+      // Read by the frame when the camera starts, so a change applies on the next start.
+      this.camera = camera === "low" ? "low" : "high";
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
       this.lastRawX = window.innerWidth / 2;
@@ -404,7 +407,7 @@
       const outcome = await new Promise((resolve) => {
         const mine = { resolve };
         this._startWaiters = mine;
-        this._post("start", { opts: { preview: false } });
+        this._post("start", { opts: { preview: false, camera: this.camera } });
         // Safety net: model download / permission dialog can be slow. Only time out
         // OUR start (a newer one may have replaced it).
         setTimeout(() => {
@@ -543,6 +546,18 @@
       this.modelEpoch++;
       this.lastAccuracy = null;
       this._post("setSmoothing", { level: next });
+      return true;
+    }
+
+    /**
+     * Speed step S: choose the camera resolution ("high" or "low"). The open camera
+     * keeps its resolution; the new one is used the next time tracking starts.
+     * @returns {boolean} true if the level changed
+     */
+    setCamera(level) {
+      const next = level === "low" ? "low" : "high";
+      if (next === this.camera) return false;
+      this.camera = next;
       return true;
     }
 

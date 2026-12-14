@@ -229,6 +229,10 @@
     // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
     const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
     if (smooth) return { action: "smoothing", level: smooth[1] };
+    // Camera resolution (speed step S): "camera low", "set camera resolution to high".
+    // ("camera on" / "camera off" stay the tracking switch below.)
+    const cam = text.match(/^(?:set |turn )?(?:the )?camera(?: quality| resolution)? (?:to )?(low|high|normal)$/);
+    if (cam) return { action: "camera", level: cam[1] === "low" ? "low" : "high" };
     if (/^(?:check|test|measure)(?: my| the)?(?: tracking| gaze| eye)? accuracy$/.test(text)) {
       return { action: "validate" };
     }

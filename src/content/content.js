@@ -655,6 +655,23 @@
           : `〰️ Smoothing is already ${g.smoothing}`, 3500);
         break;
       }
+      case "camera": {
+        // Speed step S: camera resolution. Saved, so every tab and page uses it.
+        const g = window.__drishti?.gaze;
+        if (!g) {
+          sidebar.toast("Camera tracking is unavailable on this page", 3000);
+          break;
+        }
+        const label = (l) => (l === "low" ? "low (640×480)" : "high (1280×720)");
+        const changed = g.setCamera(cmd.level);
+        send(MSG.SET_SETTINGS, { patch: { camera: g.camera } }).catch(() => {});
+        sidebar.toast(!changed
+          ? `📷 Camera is already ${label(g.camera)}`
+          : g.running
+            ? `📷 Camera: ${label(g.camera)}. Say "tracking off", then "tracking on" to apply it`
+            : `📷 Camera: ${label(g.camera)}. Used the next time tracking starts`, 4500);
+        break;
+      }
       case "tracking": {
         const setTracking = window.__drishti?.setTracking;
         if (!setTracking) {
@@ -809,6 +826,7 @@
       gaze = new GazeController({
         trackingMode: settings.trackingMode || "gaze",
         smoothing: settings.smoothing || "off",
+        camera: settings.camera === "low" ? "low" : "high",
         onGaze: (x, y, mode) => {
           if (DR && mode !== "head") {
             const t = performance.now();
@@ -1026,6 +1044,7 @@
           sidebar.setTrackingMode(next.trackingMode);
         }
         if (next && typeof next.smoothing === "string") gaze.setSmoothing(next.smoothing);
+        if (next && typeof next.camera === "string") gaze.setCamera(next.camera);
       });
 
       sidebar.onGazeToggle(async () => {

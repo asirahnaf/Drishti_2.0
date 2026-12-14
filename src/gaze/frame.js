@@ -139,14 +139,23 @@
     }
 
     try {
-      // 720p HD resolution gives optimal pupil pixel density without 1080p CPU overhead
+      // Camera resolution (speed step S). "high": 720p gives the eyes more pixels.
+      // "low": 640×480 — about a third of the pixels to copy out of the camera every
+      // frame, for slow laptops. The tracking log's video_w column shows which one ran.
       wg.params.camConstraints = {
-        video: {
-          width: { min: 640, ideal: 1280, max: 1280 },
-          height: { min: 480, ideal: 720, max: 720 },
-          facingMode: "user"
-        }
+        video: opts.camera === "low"
+          ? {
+              width: { ideal: 640, max: 640 },
+              height: { ideal: 480, max: 480 },
+              facingMode: "user"
+            }
+          : {
+              width: { min: 640, ideal: 1280, max: 1280 },
+              height: { min: 480, ideal: 720, max: 720 },
+              facingMode: "user"
+            }
       };
+      probeHardware();
 
       // Point the FaceMesh solution at our BUNDLED assets (absolute extension URL).
       // WebGazer's locateFile does: solutionPath.replace(/\/+$/,'') + '/' + filename,
@@ -650,6 +659,31 @@
     loops: 0, lastLoopAt: 0, maxGap: 0, meshMs: 0, meshN: 0, predMs: 0, predN: 0,
     audioMs: 0, longMs: 0, presentedAtTick: null, observer: null,
   };
+  // Which machine produced the log (speed step S, measurement phase): the graphics
+  // chip the browser draws with ("SwiftShader" or "Basic Render" = no hardware
+  // acceleration), CPU cores, and whether the laptop is on battery.
+  const HW = { gpu: null, cores: null, onBattery: null, probed: false };
+  function probeHardware() {
+    if (HW.probed) return;
+    HW.probed = true;
+    HW.cores = Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : null;
+    try {
+      const gl = document.createElement("canvas").getContext("webgl");
+      if (gl) {
+        const info = gl.getExtension("WEBGL_debug_renderer_info");
+        HW.gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || "") || null;
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      }
+    } catch (_) { /* unknown stays empty in the log */ }
+    try {
+      navigator.getBattery?.().then((b) => {
+        const update = () => { HW.onBattery = !b.charging; };
+        update();
+        b.addEventListener("chargingchange", update);
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   function perfLoopTick() {
     const t = performance.now();
     if (PERF.lastLoopAt) PERF.maxGap = Math.max(PERF.maxGap, t - PERF.lastLoopAt);
@@ -984,6 +1018,9 @@
       mode: trackingMode,
       smoothing,
       ridgeLambda: lastLambda,
+      gpu: HW.gpu,
+      cpuCores: HW.cores,
+      onBattery: HW.onBattery,
       ...perf,
     });
   }
