@@ -224,6 +224,17 @@
   // Step 2+: what happens when a zone fires. DOM-independent actions (scroll,
   // Quick Talk) are wired now — they need no site markup so they never break (§4, §8).
   // Site-specific actions (like/comment/react) arrive with the APIs in Step 6.
+  // Where the eyes (or mouse) last were on the PAGE, not on the sidebar: Up / Down
+  // scroll the panel under it (scroll.js). Recorded by the dwell input wrapper in init().
+  let lastPagePoint = null;
+  const SIDEBAR_SPACE = 120;
+  function scrollByGaze(dir) {
+    const S = window.Drishti?.scroll;
+    const fresh = lastPagePoint && Date.now() - lastPagePoint.t < 60_000 ? lastPagePoint : null;
+    if (S) S.scrollPage(dir, fresh);
+    else window.scrollBy({ top: dir * 0.8 * window.innerHeight, behavior: "smooth" });
+  }
+
   function makeFireHandler(sidebar) {
     return (zone) => {
       sidebar.flashFire(zone.id);
@@ -240,6 +251,12 @@
         return;
       }
 
+      // More drawer tiles (more-menu.js): Back, tabs, Pause / Resume, Voice, mode, full screen
+      if (zone.id.startsWith("mnu-")) {
+        window.Drishti?.moreMenu?.fire(zone.id);
+        return;
+      }
+
       // Links drawer tiles (link-picker.js): areas, numbered links, More / Areas / Close
       if (zone.id.startsWith("lnk-")) {
         window.Drishti?.linkPickerInstance?.fire(zone.id);
@@ -248,13 +265,17 @@
 
       switch (zone.id) {
         case "up":
-          window.scrollBy({ top: -0.8 * window.innerHeight, behavior: "smooth" });
-          break;
         case "down":
-          window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
+          // The panel you last looked at (a chat list, an inbox…), else the page.
+          scrollByGaze(zone.id === "up" ? -1 : 1);
           break;
         case "links":
+          window.Drishti?.moreMenu?.close();
           window.Drishti?.linkPickerInstance?.open(); // links by gaze: areas → numbered links
+          break;
+        case "more":
+          window.Drishti?.linkPickerInstance?.close();
+          window.Drishti?.moreMenu?.open();
           break;
         case "talk":
           sidebar.toggleAac(); // opens the phrase drawer; its Close tile brings these back
@@ -481,22 +502,10 @@
         }
         break;
       }
-      case "scroll-down": {
-        const delta = Math.round(0.8 * window.innerHeight);
-        if (document.scrollingElement) {
-          document.scrollingElement.scrollBy({ top: delta, behavior: "smooth" });
-        }
-        window.scrollBy({ top: delta, behavior: "smooth" });
+      case "scroll-down":
+      case "scroll-up":
+        scrollByGaze(cmd.action === "scroll-down" ? 1 : -1); // the panel you're looking at, else the page
         break;
-      }
-      case "scroll-up": {
-        const delta = Math.round(-0.8 * window.innerHeight);
-        if (document.scrollingElement) {
-          document.scrollingElement.scrollBy({ top: delta, behavior: "smooth" });
-        }
-        window.scrollBy({ top: delta, behavior: "smooth" });
-        break;
-      }
       case "scroll-top": {
         if (document.scrollingElement) {
           document.scrollingElement.scrollTo({ top: 0, behavior: "smooth" });
@@ -681,6 +690,7 @@
         break;
       }
       case "links-menu":
+        window.Drishti?.moreMenu?.close();
         window.Drishti?.linkPickerInstance?.open();
         break;
       case "card-close":
@@ -769,7 +779,11 @@
 
     let sidebar, dwell;
     // Dwell targets: the sidebar's buttons, plus the big tiles on Tara's start page.
-    const allZones = () => [...sidebar.getZones(), ...(window.Drishti?.startPage?.getZones() || [])];
+    // While paused (More → Pause) only the sidebar's Resume tile reacts.
+    const allZones = () => [
+      ...sidebar.getZones(),
+      ...(window.Drishti?.paused ? [] : window.Drishti?.startPage?.getZones() || []),
+    ];
     let noteDwell = () => {}; // set once gaze exists (click-based drift, HUD part 2)
     try {
       sidebar = new Sidebar(host);
@@ -788,6 +802,13 @@
       });
       dwell.setZones(allZones());
       dwell.start();
+      // Every pointer point (mouse, gaze, head) goes through dwell.update: remember the
+      // last one that was on the page itself, for Up / Down (scrollByGaze).
+      const feed = dwell.update.bind(dwell);
+      dwell.update = (x, y, src) => {
+        if (x < window.innerWidth - SIDEBAR_SPACE) lastPagePoint = { x, y, t: Date.now() };
+        return feed(x, y, src);
+      };
     } catch (err) {
       console.error("[Drishti] sidebar construction failed:", err);
       return;
@@ -813,8 +834,43 @@
         onTiles: () => dwell.setZones(allZones()),
       });
       window.Drishti.linkPickerInstance = picker;
-      sidebar.onLinksClosedByAac(() => picker.close());
+      sidebar.onLinksClosedByAac(() => { picker.close(); window.Drishti.moreMenu?.close(); });
     }
+
+    // The More drawer: Back, Next tab, Close tab, Pause, Voice, Eye/Head, Exit full screen.
+    if (window.Drishti.MoreMenu) {
+      window.Drishti.moreMenu = new window.Drishti.MoreMenu({
+        sidebar,
+        onTiles: () => dwell.setZones(allZones()),
+        act: {
+          back: () => history.back(),
+          tab: (op) => send(MSG.TAB, { op }).then((r) => {
+            if (r && r.ok === false) sidebar.toast(op === "next" ? "No other tab open" : `Couldn't: ${r.error}`, 2500);
+          }).catch(() => {}),
+          toggleVoice: () => sidebar.toggleVoice(),
+          toggleMode: () => sidebar.toggleMode(),
+          exitFullscreen: () => document.exitFullscreen?.().catch(() => {}),
+        },
+      });
+    }
+
+    // Full screen (a YouTube video…) shows only the full-screen element, which hid the
+    // sidebar and trapped gaze users. Move the sidebar inside it, and back afterwards.
+    // A bare <video> / <iframe> can't hold it: then, for gaze users, leave full screen.
+    document.addEventListener("fullscreenchange", () => {
+      const fs = document.fullscreenElement;
+      const home = document.body || document.documentElement;
+      if (!fs) {
+        if (host.parentNode !== home) home.appendChild(host);
+      } else if (/^(VIDEO|IFRAME|IMG|CANVAS|OBJECT|EMBED)$/.test(fs.tagName)) {
+        if (window.__drishti?.gaze?.running) document.exitFullscreen?.().catch(() => {});
+        return;
+      } else {
+        fs.appendChild(host);
+        sidebar.toast("⛶ Full screen — More → Exit full screen to leave", 3500);
+      }
+      window.Drishti.moreMenu?.refresh();
+    });
 
     // Dwell time is user-adjustable (settings page or voice): every open tab follows
     // a change at once, without a reload.

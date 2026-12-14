@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tara — Gaze + Voice Browser Companion",
   "version": "0.1.0",
-  "description": "Hands-free browsing for motor-impaired users: 3 large gaze buttons + voice, instead of a gaze keyboard.",
+  "description": "Hands-free browsing for motor-impaired users: big gaze buttons + voice.",
   "minimum_chrome_version": "116",
 
   "background": {
@@ -30,6 +30,8 @@
         "src/content/like-match.js",
         "src/content/shortcuts.js",
         "src/content/link-picker.js",
+        "src/content/scroll.js",
+        "src/content/more-menu.js",
         "src/content/share.js",
         "src/content/content.js"
       ],

@@ -239,7 +239,8 @@
       this.state = state;
       if (action?.type === "close") return this.close();
       if (action?.type === "scroll") {
-        window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
+        if (window.Drishti?.scroll) window.Drishti.scroll.scrollPage(1, { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+        else window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
         return; // the scroll listener rescans when it settles
       }
       if (action?.type === "click") {

@@ -23,7 +23,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · More · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -134,15 +134,17 @@ flowchart TD
   - Features a **1.5-second SVG Circular Dwell Ring** on `[Confirm & Send]`.
   - Fixating gaze or hovering on the button fills the green dwell progress ring before submitting the form or pressing `Enter`, protecting motor-impaired users from premature accidental sends.
 
-### 6. Streamlined 3-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
+### 6. Big-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles. While the camera starts and calibrates, the Gaze toggle shows an amber **"Gaze on"**; it turns green when tracking is ready, or back to **"Gaze off"** if calibration is cancelled (`Esc`).
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
-- 4 primary utility targets (each occupying a quarter of the sidebar's button area):
-  - **`Up` (▲):** Smooth page scroll up (-80% viewport).
+- 5 primary utility targets (each occupying a fifth of the sidebar's button area):
+  - **`Up` (▲) / `Down` (▼):** Smooth scroll by 80% of a screen, of **the part of the page you last looked at** ([`scroll.js`](src/content/scroll.js)). In WhatsApp Web, Gmail, Facebook chats and most web apps the window itself doesn't scroll, a panel inside it does (the chat list, the messages): Tara scrolls the panel under the last point you looked at before your eyes went to the sidebar, else the page, else the biggest panel on screen that can still move. Voice *"scroll down"* / *"scroll up"* works the same way.
   - **`Links` (🔗):** Click links by gaze alone (see below).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
-  - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+  - **`More` (☰):** A drawer for things that used to need voice or a hand ([`more-menu.js`](src/content/more-menu.js)): **Back**, **Next tab**, **Close tab**, **Pause**, **Voice on/off**, **Eye mode / Head mode**, and **Exit full screen** (shown first, only while something is full screen). **Close** brings the big buttons back.
+    - **Pause** is for resting your eyes on the screen (a video, a long read): every tile stops reacting except one big **Resume** tile. Look at it to carry on.
+- **Full screen keeps the sidebar:** a full-screen video or page used to hide Tara completely, and leaving full screen needs Esc. Now the sidebar moves inside the full-screen part (YouTube's player, for example) and moves back afterwards; **More → Exit full screen** leaves it. A bare video or embedded frame can't hold the sidebar, so while gaze is on, Tara leaves that kind of full screen at once rather than strand you in it.
 - **Links by gaze** ([`link-picker.js`](src/content/link-picker.js)): links are too small to dwell on directly with a webcam, so the **Links** button opens a drawer in two steps.
   1. **Area:** the screen is split into 4 bands, shaded on the page and labelled **A–D**; the sidebar shows one big tile per band that has links (e.g. *"A Top · 12"*). Dwell the band your link is in. With 5 or fewer links on screen this step is skipped.
   2. **Link:** up to 5 tiles numbered **1–5**, matching big numbered badges on the page; **More** shows the next 5 in that band, **Areas** goes back. Dwelling a tile clicks its link (text fields get focus, for dictation).
@@ -239,7 +241,7 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Usage
 1. Open a new tab for Tara's start page and dwell on a tile, or open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number.
+2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, `More`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number. Use **More** to go Back, switch or close tabs, pause, switch voice or Eye/Head mode, or leave full screen.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
@@ -274,6 +276,8 @@ src/
 │   ├── hud.js                    Tracking-quality HUD card
 │   ├── shortcuts.js              The one list of Alt shortcuts & their key matching (unit-tested)
 │   ├── link-picker.js            Links by gaze: screen areas → numbered link tiles (unit-tested helpers)
+│   ├── scroll.js                 Up / Down scroll the panel you last looked at (choice logic unit-tested)
+│   ├── more-menu.js              The More drawer: Back, tabs, Pause / Resume, Voice, Eye/Head, Exit full screen
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
