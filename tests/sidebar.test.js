@@ -17,12 +17,12 @@ function loadButtons() {
   return JSON.parse(JSON.stringify(sandbox.window.Drishti.SIDEBAR_BUTTONS));
 }
 
-test("big buttons are Up, Quick Talk, Down — Quick Talk is reachable by gaze dwell", () => {
-  assert.deepEqual(loadButtons().map((b) => b.id), ["up", "talk", "down"]);
+test("big buttons are Up, Links, Quick Talk, Down — all reachable by gaze dwell", () => {
+  assert.deepEqual(loadButtons().map((b) => b.id), ["up", "links", "talk", "down"]);
 });
 
-test("no big button id starts with \"aac-\" (that prefix routes a fire to a phrase tile)", () => {
-  for (const b of loadButtons()) assert.ok(!b.id.startsWith("aac-"), b.id);
+test("no big button id starts with \"aac-\" or \"lnk-\" (those prefixes route a fire to a drawer tile)", () => {
+  for (const b of loadButtons()) assert.ok(!b.id.startsWith("aac-") && !b.id.startsWith("lnk-"), b.id);
 });
 
 test("content.js handles a fire on every big button", () => {

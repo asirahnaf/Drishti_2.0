@@ -226,8 +226,8 @@
   }
 
   // --- Logs a third party can check (audit fixes C1, C2) ---------------------------
-  // drishti-accuracy-*.csv: one row per validation run, with where it came from.
-  // drishti-samples-*.csv: every raw gaze sample behind those numbers, so
+  // tara-accuracy-*.csv: one row per validation run, with where it came from.
+  // tara-samples-*.csv: every raw gaze sample behind those numbers, so
   // tools/recompute-accuracy.js can recompute each figure independently.
   const DOT_COLS = (suffix) => [1, 2, 3, 4, 5].map((i) => `dot${i}_${suffix}`);
   const VALIDATION_CSV_COLUMNS = [
@@ -307,6 +307,36 @@
   function smoothingLevel(level) {
     return Object.prototype.hasOwnProperty.call(SMOOTHING_LEVELS, level) ? level : DEFAULT_SMOOTHING;
   }
+  // Head Motion sensitivity: a multiplier on the head-pose gains in frame.js. "normal"
+  // (1×) is the original tuning, where about ±12° of head turn crosses the screen;
+  // higher = smaller movements needed (less tiring, but shakes move the pointer more).
+  const HEAD_SENSITIVITY = [
+    { level: "very-low", label: "Very low", gain: 0.55, deg: 22 },
+    { level: "low", label: "Low", gain: 0.75, deg: 16 },
+    { level: "normal", label: "Normal", gain: 1, deg: 12 },
+    { level: "high", label: "High", gain: 1.33, deg: 9 },
+    { level: "very-high", label: "Very high", gain: 2, deg: 6 },
+  ];
+  const DEFAULT_HEAD_SENSITIVITY = "normal";
+  const headIdx = (level) => HEAD_SENSITIVITY.findIndex((h) => h.level === level);
+  /** A known level name; anything else → "normal". */
+  function headSensitivityLevel(level) {
+    return headIdx(level) >= 0 ? level : DEFAULT_HEAD_SENSITIVITY;
+  }
+  /** Gain multiplier for a level. */
+  function headSensitivityGain(level) {
+    return HEAD_SENSITIVITY[headIdx(headSensitivityLevel(level))].gain;
+  }
+  /** One step more (+1) or less (-1) sensitive, stopping at the ends. */
+  function stepHeadSensitivity(level, dir) {
+    const i = headIdx(headSensitivityLevel(level)) + (dir > 0 ? 1 : -1);
+    return HEAD_SENSITIVITY[Math.max(0, Math.min(HEAD_SENSITIVITY.length - 1, i))].level;
+  }
+  /** Display name, e.g. "Very high". */
+  function headSensitivityLabel(level) {
+    return HEAD_SENSITIVITY[headIdx(headSensitivityLevel(level))].label;
+  }
+
   /** λ for a feature matrix (array of rows): α × mean diagonal of XᵀX; "off" → WebGazer's 1e-5. */
   function ridgeLambda(rows, level) {
     const alpha = SMOOTHING_LEVELS[smoothingLevel(level)];
@@ -392,6 +422,8 @@
     summarizeDot, collectDone, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
     poseMoved, typicalStepPx, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
     SMOOTHING_LEVELS, DEFAULT_SMOOTHING, WEBGAZER_RIDGE, smoothingLevel, ridgeLambda, ridgeWeights,
+    HEAD_SENSITIVITY, DEFAULT_HEAD_SENSITIVITY, headSensitivityLevel, headSensitivityGain,
+    stepHeadSensitivity, headSensitivityLabel,
   };
   NS.calibration = api;
 

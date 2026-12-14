@@ -1,4 +1,6 @@
-# Project Drishti 2.0
+# Tara
+
+*Formerly **Project Drishti** (working name). Tara (তারা) means both the pupil of the eye and a star.*
 
 **Gaze + Voice Multimodal Browser Companion** — an accessible, hands-free browser extension designed for motor-impaired users (ALS, quadriplegia, cerebral palsy, or temporary motor injury). See [`Drishti_2.0_Plan.md`](./Drishti_2.0_Plan.md) for the original specification.
 
@@ -21,7 +23,7 @@ flowchart TD
 
     subgraph Interactive ["Interactive Engines"]
         Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
-        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Quick Talk · Down"]
+        Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
         Dictation["Dictation Engine & Guardrail<br/>Auto-detects inputs & contenteditable<br/>(1.5s SVG Dwell Confirm & Send)"]
@@ -59,13 +61,15 @@ flowchart TD
     Sidebar --> ScrollUp
     Sidebar --> ScrollDown
     Sidebar -->|"Quick Talk (dwell)"| AAC
+    Sidebar -->|"Links (dwell)"| LinkPick["Links by Gaze<br/>Area A–D → numbered link"]
+    LinkPick --> ClickHint
 
     AAC --> SpeakAAC
     Hints --> ClickHint
     Dictation --> SendPost
 
     classDef done fill:#1f7a3d,stroke:#2ecc71,color:#ffffff;
-    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,AAC,Dictation,ScrollUp,ScrollDown,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
+    class Mouse,Gaze,Voice,AudioFilter,Dwell,Sidebar,Hints,LinkPick,AAC,Dictation,ScrollUp,ScrollDown,Read,Like,Screenshot,SiteSearch,WebNav,ClickHint,SpeakAAC,SendPost done;
 ```
 
 ---
@@ -81,6 +85,7 @@ flowchart TD
   - On general web pages, automatically routes queries to Google Search.
 - **Accent & Phonetic Tolerance:**
   - Robust regex pattern matching with phonetic aliasing to reliably recognize speech variations and non-native accents (e.g., handles Edge transcribing *"show links"* as *"show lyncx"*, *"hints"*, *"numbers"*, or spoken digits *"one"* through *"fifty"*).
+- **Microphone Allowed Once, Not Per Website:** Speech recognition runs in Tara's own extension frame (the same one as the camera), so Edge asks for the microphone **once, for Tara**, and every website after that works without a prompt. On the rare site whose policy blocks microphones in embedded frames, Tara listens through the page instead (that site asks once) and says so. If the microphone was refused for Tara, a message explains where to allow it (Edge: Settings → Cookies and site permissions → Microphone).
 - **Multi-Tab State Persistence & Silence Auto-Recovery:**
   - Synchronizes user activation state via `chrome.storage.local` across all open tabs.
   - Automatically recovers from routine Chromium speech recognition WebSocket disconnections (`network` error) without turning off the toggle or prompting for permissions.
@@ -133,23 +138,36 @@ flowchart TD
 - Isolated in a shadow root on the right viewport edge.
 - Header row with independent **Gaze** and **Voice** toggles. While the camera starts and calibrates, the Gaze toggle shows an amber **"Gaze on"**; it turns green when tracking is ready, or back to **"Gaze off"** if calibration is cancelled (`Esc`).
 - Larger header control: the **Eye Gaze ↔ Head Motion** switcher (38 px) sits under the toggles. Header controls are clicked, or reached by shortcut / voice; they are not gaze-dwell targets (too small for webcam gaze accuracy).
-- 3 primary utility targets (each occupying a third of the sidebar's button area):
+- 4 primary utility targets (each occupying a quarter of the sidebar's button area):
   - **`Up` (▲):** Smooth page scroll up (-80% viewport).
+  - **`Links` (🔗):** Click links by gaze alone (see below).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`Down` (▼):** Smooth page scroll down (+80% viewport).
+- **Links by gaze** ([`link-picker.js`](src/content/link-picker.js)): links are too small to dwell on directly with a webcam, so the **Links** button opens a drawer in two steps.
+  1. **Area:** the screen is split into 4 bands, shaded on the page and labelled **A–D**; the sidebar shows one big tile per band that has links (e.g. *"A Top · 12"*). Dwell the band your link is in. With 5 or fewer links on screen this step is skipped.
+  2. **Link:** up to 5 tiles numbered **1–5**, matching big numbered badges on the page; **More** shows the next 5 in that band, **Areas** goes back. Dwelling a tile clicks its link (text fields get focus, for dictation).
+  - Links in the main content come first; menus, headers, footers and side panels last. Duplicate addresses are shown once.
+  - While a tile fills, its band or link is highlighted on the page, so you see what will open. **Next screen** scrolls down and rescans.
+  - A 48-link screen takes at most about 5 dwells. Voice users can still say *"show links"* / *"click 34"*; *"links menu"* opens this drawer.
+- **Adjustable dwell time** (default 0.75 s, range 0.5–2.0 s): a slider on the Tara settings page ([`options.html`](src/options/options.html)), or by voice *"dwell slower"* / *"dwell faster"* (±0.25 s). Shorter is quicker but misfires more easily; longer suits tremor or a shaky pointer. Every open tab picks up a change at once.
 - Sharing the page link is available by voice and keyboard (no sidebar button), via [`share.js`](src/content/share.js):
   - *"Copy link"* copies the page link to the clipboard.
   - *"Share"* or `Alt + S` opens the browser's share window, else copies the link. Browsers open the share window only after a real key press or click, so by voice it usually copies.
   - *"Send to caregiver"* opens WhatsApp Web in a new tab with the page title and link already typed in a chat to the caregiver's saved number; someone still presses **Send**. *"Share on WhatsApp"* lets you pick the contact instead.
-  - *"Caregiver settings"* opens the Drishti settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
+  - *"Caregiver settings"* opens the Tara settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
 - **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
 
-### 7. Interactive Gaze-Dwell Calibration ([`gaze.js`](src/content/gaze.js))
-- **Center-First Orthogonal Pattern:** Starts at screen center $(50\%, 50\%)$ to lock a zero-bias neutral gaze baseline, then calibrates orthogonal axes (top, bottom, left, right) and corners.
-- **Interactive Gaze Dwell Lock:** The live gaze cursor appears directly on the calibration screen. Dots advance only when the eye cursor lands and dwells inside the target.
-- **720p HD Camera Constraint:** Requests $1280 \times 720$ camera feed for $4\times$ pupil pixel density, dramatically improving iris center detection and eliminating gaze offsets.
-- **Magnetic Snapping & Saccade Protection:** 300ms saccadic travel delay plus 40% magnetic pull settles the cursor cleanly onto target centers.
+### 7. Calibration & Accuracy Check ([`gaze.js`](src/content/gaze.js), [`calibration.js`](src/content/calibration.js))
+- **9 dots, one at a time, centre first:** the centre, then the four edges, then the corners (at 18 % / 82 % of the screen). **No pointer is shown while the dots run**: eyes chase a visible cursor, and a cursor pulled onto the dot would hide the real error.
+- **Recorded only while the eyes are steady:** each dot glides to its spot, shrinks to draw the eye to its centre, waits 0.45 s, then records about 12 camera samples, but only from frames where the eyes are open and the head and iris are still. The ring fills as samples are recorded. After 3 s a dot accepts any open-eyed frame (for tremor or nystagmus); Space accepts it at once; with no face for 8 s it moves on.
+- **Honest accuracy check:** 5 more dots at spots the model never trained on (the centre plus four in between, slightly moved each run) measure how far the gaze lands from where you were asked to look, in pixels and degrees. Grades: *good* up to 3°, *fair* up to 5° (typical for webcams), *rough* beyond, and no grade at all with too few samples. One weak area → its nearest calibration dots (at most 3) are redone once and checked again. Say *"check accuracy"* to measure again later.
+- **Head Motion needs no calibration:** it starts at once; its accuracy check shows the pointer so you can steer it onto each dot.
+- **Quick touch-up** (say *"touch up"* or *"fix drift"*): 3 dots measure drift (for example after you sat lower). If all are off the same way, a shift fixes it, judged on held-out dots; if not, it offers the full calibration.
+- **Reused on the next page:** a calibration is saved in this browser and reused for up to 6 hours, as long as the browser window hasn't moved or changed size.
+- **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris.
+- Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
+- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
 ### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
@@ -158,13 +176,14 @@ flowchart TD
   - **Saccadic Travel ($> 95\text{px}$):** Smoothing instantly scales to $\alpha = 0.85$ ($180\text{px}/\text{frame}$ slew cap), snapping directly to targets with zero lag.
 - **Strict Mouse Bounds:** Mouse pointer input enforces strict physical element boundaries, completely preventing accidental sidebar dwell fires during ordinary mouse use.
 - **Gaze Smoothing Setting (WebGazer ridge λ):** WebGazer maps 120 eye-image pixel values to screen x/y by ridge regression, and its built-in λ = 10⁻⁵ is effectively none. Say *"smoothing off / low / medium / high"*: λ becomes α × the mean diagonal of XᵀX (α = 0, 0.001, 0.01, 0.1), so the strength is the same whatever the calibration data's scale (a fixed λ such as 10⁻³ would do nothing against a diagonal of ~3·10⁶). Higher = steadier pointer, but too high pulls predictions off target. Default **off** until measured; takes effect at once on the same calibration; each accuracy result, the result card and both logs record the level ([`calibration.js`](src/content/calibration.js) `ridgeLambda`, [`frame.js`](src/gaze/frame.js)).
-- **Gaze Model Solved Once, Not Every Frame:** WebGazer re-solves its ridge regression (a 120 × 120 system, twice: x and y) on every camera frame, although the calibration samples change only when one is added; on the test laptop that was 40–48 ms of each ~200 ms tracker loop. Drishti solves it once per change of the samples or smoothing level and reuses the weights ([`calibration.js`](src/content/calibration.js) `ridgeWeights`: WebGazer's own arithmetic in the same order, so predictions are bit-identical, checked by a unit test against the vendored solver).
+- **Gaze Model Solved Once, Not Every Frame:** WebGazer re-solves its ridge regression (a 120 × 120 system, twice: x and y) on every camera frame, although the calibration samples change only when one is added; on the test laptop that was 40–48 ms of each ~200 ms tracker loop. Tara solves it once per change of the samples or smoothing level and reuses the weights ([`calibration.js`](src/content/calibration.js) `ridgeWeights`: WebGazer's own arithmetic in the same order, so predictions are bit-identical, checked by a unit test against the vendored solver).
 - **Camera Resolution Setting (speed):** say *"camera low"* (640×480) or *"camera high"* (1280×720, the default). Low copies about a third of the pixels out of the camera each frame, for slow laptops. It applies the next time tracking starts (*"tracking off"*, then *"tracking on"*); the tracking log's `video_w` column shows which one ran. The log also records the graphics chip the browser draws with (`gpu`: "SwiftShader" or "Basic Render" means no hardware acceleration), `cpu_cores` and `on_battery`, so every speed figure comes with the machine that produced it ([`frame.js`](src/gaze/frame.js) `probeHardware`).
 
 ### 9. Head Motion Tracking Mode ([`frame.js`](src/gaze/frame.js), [`sidebar.js`](src/content/sidebar.js))
 - **3D Head Pose Kinematics (Pitch & Yaw):** Derives scale-invariant head rotation from MediaPipe FaceMesh rigid facial landmarks (nose tip `#1`, nose bridge `#168`, chin `#152`, and outer eye corners `#33`/`#263`):
   $$\text{Yaw} = \frac{x_1 - x_{\text{mid}}}{W_{\text{face}}}, \quad \text{Pitch} = \frac{y_1 - y_{168}}{H_{\text{face}}}$$
 - **Instant Start Without 9-Point Calibration:** Users with head mobility (e.g. quadriplegia, cerebral palsy) can bypass the 9-dot eye calibration routine entirely. Tracking starts instantly from the current neutral head angle.
+- **Head Sensitivity Setting:** How far the head must turn to cross the screen, in five levels: *Very low* (about ±22°), *Low* (±16°), *Normal* (±12°, the default), *High* (±9°) and *Very high* (±6°). Higher is less tiring for limited neck movement but magnifies small shakes; lower is steadier for tremor. Set it on the Tara settings page ([`options.html`](src/options/options.html)) or by voice: *"head more sensitive"* / *"head less sensitive"* (one step), or *"head sensitivity high"* (a level). Open tabs pick it up at once; a change by voice also takes the current head pose as straight ahead, so the pointer doesn't jump. The levels live in [`calibration.js`](src/content/calibration.js) (`HEAD_SENSITIVITY`).
 - **One-Click Mode Switcher:** Toggle between **`👁️ Eye Gaze`** and **`👤 Head Motion`** via the sidebar mode pill, keyboard shortcut (`Alt + M`), or voice (*"Switch to head mode"*, *"Switch to gaze mode"*).
 - **Voice On / Off:** *"Eye tracking on"* / *"Head tracking on"* start the camera in that mode (switching mode if needed), *"Turn on camera"* starts it in the current mode, and *"Stop tracking"* / *"Camera off"* stops it. Same path as the Gaze toggle (amber "starting" state, saved choice).
 
@@ -193,11 +212,13 @@ flowchart TD
 | `Alt + H` | Show / hide the tracking-quality HUD |
 | `Alt + S` | Share the page link (share window, else copy to clipboard) |
 
+Shortcuts use the physical key, so they work on any keyboard layout (including Bengali). They need Alt alone: Ctrl+Alt (AltGr, used to type letters on many European layouts), Shift and the Windows key don't trigger them, and holding a shortcut down doesn't repeat it. The list lives in [`shortcuts.js`](src/content/shortcuts.js); a test fails if this table and the code ever disagree.
+
 ---
 
 ## Load & Test the Extension
 
-Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
+Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 
 ### Installation
 1. Open your browser's extensions page:
@@ -205,12 +226,12 @@ Drishti 2.0 runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - Edge: `edge://extensions`
 2. Enable **Developer mode** (top-right or left sidebar).
 3. Click **Load unpacked** and select this directory (the root folder containing `manifest.json`).
-4. **Project Drishti 2.0** will appear in your extensions list.
+4. **Tara — Gaze + Voice Browser Companion** will appear in your extensions list.
 
 ### Usage
 1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
-2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Quick Talk`, or `Down`.
-3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). Speak commands like:
+2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number.
+3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
    - *"Search astronomy"* → searches inside YouTube or Google.
    - *"Go to Wikipedia"* → opens Wikipedia.
@@ -242,11 +263,13 @@ src/
 │   ├── dictation.js              Social voice dictation engine & 1.5s SVG dwell guardrail
 │   ├── quality.js                Tracking-quality assessment & CSV log format (pure, unit-tested)
 │   ├── hud.js                    Tracking-quality HUD card
+│   ├── shortcuts.js              The one list of Alt shortcuts & their key matching (unit-tested)
+│   ├── link-picker.js            Links by gaze: screen areas → numbered link tiles (unit-tested helpers)
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
 ├── options/
-│   ├── options.html              Drishti settings page: caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, head sensitivity, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers

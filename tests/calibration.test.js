@@ -386,3 +386,32 @@ test("accuracy CSV: smoothing column at the end", () => {
   assert.equal(cells[cols.indexOf("smoothing")], "medium");
   assert.equal(C.validationCsvRow(rep, { mode: "gaze" }).split(",")[cols.indexOf("smoothing")], "");
 });
+
+// --- Head Motion sensitivity ------------------------------------------------------
+{
+  const C = require("../src/content/calibration.js");
+  test("head sensitivity: five levels, normal = the original 1× tuning", () => {
+    assert.deepEqual(C.HEAD_SENSITIVITY.map((h) => h.level), ["very-low", "low", "normal", "high", "very-high"]);
+    assert.equal(C.headSensitivityGain("normal"), 1);
+    const gains = C.HEAD_SENSITIVITY.map((h) => h.gain);
+    assert.deepEqual([...gains].sort((a, b) => a - b), gains, "gain rises with sensitivity");
+    for (const h of C.HEAD_SENSITIVITY) {
+      // turn needed ≈ 12° / gain; the label's degrees must match the gain within 1°
+      assert.ok(Math.abs(12 / h.gain - h.deg) <= 1, h.level);
+    }
+  });
+  test("head sensitivity: unknown values fall back to normal", () => {
+    for (const v of [undefined, null, "", "max", "HIGH", 3]) {
+      assert.equal(C.headSensitivityLevel(v), "normal", String(v));
+      assert.equal(C.headSensitivityGain(v), 1);
+    }
+  });
+  test("head sensitivity: steps one level and stops at the ends", () => {
+    assert.equal(C.stepHeadSensitivity("normal", 1), "high");
+    assert.equal(C.stepHeadSensitivity("normal", -1), "low");
+    assert.equal(C.stepHeadSensitivity("very-high", 1), "very-high");
+    assert.equal(C.stepHeadSensitivity("very-low", -1), "very-low");
+    assert.equal(C.stepHeadSensitivity(undefined, 1), "high", "unknown counts as normal");
+    assert.equal(C.headSensitivityLabel("very-high"), "Very high");
+  });
+}

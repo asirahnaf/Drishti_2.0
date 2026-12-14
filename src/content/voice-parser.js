@@ -75,7 +75,7 @@
     do {
       prev = t;
       t = t
-        .replace(/^(?:hey |ok |okay )?drishti /, "")
+        .replace(/^(?:hey |ok |okay )?(?:tara|drishti) /, "") // wake word: Tara (formerly Drishti)
         .replace(/^(?:please|can you|could you|would you|now|ok|okay) /, "")
         .replace(/ (?:please|now|for me)$/, "");
     } while (t !== prev);
@@ -132,9 +132,21 @@
    * @param {boolean} [opts.dictationMode]  a text field is being dictated into
    * @returns {object|null}  command, or null for empty input
    */
-  function parseCommand(rawText, { dictationMode = false } = {}) {
+  function parseCommand(rawText, { dictationMode = false, cardMode = false } = {}) {
     const clean = normalize(rawText);
     if (!clean) return null;
+
+    // 0a. A calibration results card is showing: short replies close it ("close" here
+    //     beats "close" = hide link hints). Anything else is parsed as usual.
+    if (cardMode) {
+      // Check the words as heard and with filler removed ("please close"): the filler
+      // list drops words such as "now", which "not now" needs.
+      const NOT_NOW = /^(?:not now|not yet|later|skip(?: it)?|cancel|no(?: thanks)?)$/;
+      const CLOSE = /^(?:close(?: it| this)?|ok(?:ay)?|done|continue|got it|dismiss|next|yes|go ahead)$/;
+      const forms = [clean, stripFiller(clean)].map((t) => t.replace(/^(?:hey |ok |okay )?(?:tara|drishti) /, ""));
+      if (forms.some((t) => NOT_NOW.test(t))) return { action: "card-not-now" };
+      if (forms.some((t) => CLOSE.test(t))) return { action: "card-close" };
+    }
 
     // 0. Dictation: only exact control words are commands; everything else is text.
     if (dictationMode) {
@@ -161,8 +173,8 @@
     // "caregiver's" into "caregiver s" (normalize strips the apostrophe): accept both.
     const CARER = "(?:caregivers?|care givers?|carers?|caretakers?|care takers?)(?: s)?";
     const SETTINGS = "(?:settings?|options?)(?: page)?";
-    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|drishti ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
-      return { action: "open-settings", toast: "⚙️ Opening Drishti settings" };
+    if (new RegExp(`^(?:open |show )?(?:the )?(?:${CARER} (?:${SETTINGS}|number|phone number|details)|(?:tara|drishti) ${SETTINGS}|settings?(?: page)?)$`).test(text)) {
+      return { action: "open-settings", toast: "⚙️ Opening Tara settings" };
     }
 
     // 2. Free-text commands, anchored at the start. These win over everything below.
@@ -226,6 +238,21 @@
     if (/^(?:touch ?up(?: calibration| gaze| tracking)?|quick (?:calibrate|calibration|fix)|(?:fix|correct) (?:the )?drift)$/.test(text)) {
       return { action: "touch-up" };
     }
+    // Dwell time (settings page has the slider): "dwell slower", "make the dwell faster".
+    if (/^(?:make (?:the )?)?dwell(?: time)? (?:slower|longer)$|^(?:slower|longer|increase(?: the)?) dwell(?: time)?$/.test(text)) {
+      return { action: "dwell", op: "slower" };
+    }
+    if (/^(?:make (?:the )?)?dwell(?: time)? (?:faster|shorter|quicker)$|^(?:faster|shorter|quicker|decrease(?: the)?|reduce(?: the)?) dwell(?: time)?$/.test(text)) {
+      return { action: "dwell", op: "faster" };
+    }
+
+    // Head Motion sensitivity: "head more sensitive", "make head less sensitive",
+    // "head sensitivity high", "set head sensitivity to very low".
+    const headStep = text.match(/^(?:make (?:the )?)?head(?: tracking| motion)? (more|less) sensitive$/);
+    if (headStep) return { action: "head-sensitivity", op: headStep[1] };
+    const headSet = text.match(/^(?:set |change )?(?:the )?head(?: tracking| motion)? sensitivity (?:to )?(very low|low|normal|high|very high)$/);
+    if (headSet) return { action: "head-sensitivity", level: headSet[1].replace(" ", "-") };
+
     // Gaze smoothing level (plan item G): "smoothing medium", "set smoothing to high".
     const smooth = text.match(/^(?:set |turn )?(?:the )?(?:gaze )?smoothing(?: level)? (?:to )?(off|low|medium|high)$/);
     if (smooth) return { action: "smoothing", level: smooth[1] };
@@ -292,6 +319,10 @@
     // 6. Link hints — before navigation so "open links" shows hints.
     if (new RegExp(`^(?:(?:show|view|display|see|open)(?: me)?(?: the)? )?(?:link |lynx )?${LINK_WORD}$`).test(text)) {
       return { action: "show-links", toast: "🔗 Showing link numbers..." };
+    }
+    // Links by gaze (the sidebar's Links drawer): "links menu", "open links menu", "pick a link".
+    if (/^(?:open (?:the )?)?links? (?:menu|picker)$|^(?:pick|choose) (?:a )?link$/.test(text)) {
+      return { action: "links-menu", toast: "🔗 Links menu" };
     }
     if (new RegExp(`^(?:hide|cancel|clear|close)(?: the)?(?: ${LINK_WORD})?$`).test(text)) {
       return { action: "hide-links", toast: "🔗 Hiding link hints" };

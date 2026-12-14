@@ -32,6 +32,16 @@
   // Cross-browser extension handle (Chrome/Edge = chrome, Firefox = browser).
   const ext = window.Drishti?.platform?.ext || (typeof chrome !== "undefined" ? chrome : browser);
 
+  // "Switched to Head Motion Mode" — the first time in this tab, also mention the
+  // Head sensitivity setting (people who find head turns tiring or jumpy need it).
+  let headHintShown = false;
+  function modeSwitchMsg(mode) {
+    if (mode !== "head") return "👁️ Switched to Eye Gaze Mode";
+    if (headHintShown) return "👤 Switched to Head Motion Mode";
+    headHintShown = true;
+    return "👤 Head Motion Mode. Too tiring or jumpy? Say “head more sensitive” or “head less sensitive”";
+  }
+
   function send(type, extra = {}) {
     return ext.runtime.sendMessage({ type, ...extra });
   }
@@ -199,7 +209,7 @@
         const blobUrl = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = blobUrl;
-        a.download = `drishti-screenshot-${Date.now()}.png`;
+        a.download = `tara-screenshot-${Date.now()}.png`;
         (document.body || document.documentElement).appendChild(a);
         a.click();
         a.remove();
@@ -224,12 +234,21 @@
         return;
       }
 
+      // Links drawer tiles (link-picker.js): areas, numbered links, More / Areas / Close
+      if (zone.id.startsWith("lnk-")) {
+        window.Drishti?.linkPickerInstance?.fire(zone.id);
+        return;
+      }
+
       switch (zone.id) {
         case "up":
           window.scrollBy({ top: -0.8 * window.innerHeight, behavior: "smooth" });
           break;
         case "down":
           window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
+          break;
+        case "links":
+          window.Drishti?.linkPickerInstance?.open(); // links by gaze: areas → numbered links
           break;
         case "talk":
           sidebar.toggleAac(); // opens the phrase drawer; its Close tile brings these back
@@ -521,7 +540,7 @@
         sendToCaregiver(sidebar, { pick: !!cmd.pick });
         break;
       case "open-settings":
-        send(MSG.OPEN_OPTIONS).catch(() => sidebar.toast("Couldn't open Drishti settings"));
+        send(MSG.OPEN_OPTIONS).catch(() => sidebar.toast("Couldn't open Tara settings"));
         break;
       case "like":
         likeCurrentItem(sidebar);
@@ -539,7 +558,7 @@
           .then((res) => {
             if (!res?.ok) sidebar.toast(`Tab: ${res?.error || "failed"}`, 3000);
             else if (res.reachable === false) {
-              sidebar.toast("This tab is a browser page — Drishti can't run there", 4000);
+              sidebar.toast("This tab is a browser page — Tara can't run there", 4000);
             }
           })
           .catch((err) => sidebar.toast(`Tab: ${err?.message || err}`, 3000));
@@ -576,20 +595,20 @@
           break;
         }
         const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        const saves = [saveCsv(`drishti-tracking-${stamp}.csv`, [csv.header(), ...rows])];
+        const saves = [saveCsv(`tara-tracking-${stamp}.csv`, [csv.header(), ...rows])];
         // Accuracy runs (one row each, with provenance) + the raw samples behind them.
         // Check them with: node tools/recompute-accuracy.js <samples.csv> <accuracy.csv>
         const vRows = window.Drishti?.validationLog || [];
         const sRows = (window.Drishti?.validationSamples || []).flatMap((r) => r.rows);
         const cal = window.Drishti?.calibration;
         if (vRows.length && cal) {
-          saves.push(saveCsv(`drishti-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
-          saves.push(saveCsv(`drishti-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
+          saves.push(saveCsv(`tara-accuracy-${stamp}.csv`, [cal.validationCsvHeader(), ...vRows]));
+          saves.push(saveCsv(`tara-samples-${stamp}.csv`, [cal.samplesCsvHeader(), ...sRows]));
         }
         // Click/dwell errors behind the HUD's "recent clicks" figure (HUD part 2).
         const cRows = window.Drishti?.clickLog || [];
         const drift = window.Drishti?.drift;
-        if (cRows.length && drift) saves.push(saveCsv(`drishti-clicks-${stamp}.csv`, [drift.CLICK_CSV_COLUMNS.join(","), ...cRows]));
+        if (cRows.length && drift) saves.push(saveCsv(`tara-clicks-${stamp}.csv`, [drift.CLICK_CSV_COLUMNS.join(","), ...cRows]));
         Promise.all(saves)
           .then((res) => {
             const bad = res.find((r) => !r?.ok);
@@ -641,6 +660,46 @@
         // (gaze lives inside init(); this handler is outside it)
         window.__drishti?.gaze?.recenter();
         break;
+      case "dwell": {
+        // "dwell slower" / "dwell faster": ±0.25 s, saved so every tab and page uses it.
+        const d = window.Drishti?.dwellInstance;
+        const R = window.Drishti?.DWELL_RANGE;
+        if (!d || !R) break;
+        const before = d.dwellMs;
+        const after = d.setDwellMs(before + (cmd.op === "slower" ? R.voiceStep : -R.voiceStep));
+        send(MSG.SET_SETTINGS, { patch: { dwellMs: after } }).catch(() => {});
+        const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
+        sidebar.toast(after !== before
+          ? `⏱️ Dwell time: ${secs(after)}`
+          : `⏱️ Dwell time is already the ${cmd.op === "slower" ? "longest" : "shortest"} (${secs(after)})`, 3000);
+        break;
+      }
+      case "links-menu":
+        window.Drishti?.linkPickerInstance?.open();
+        break;
+      case "card-close":
+      case "card-not-now":
+        // Calibration / accuracy results card (gaze.js): "not now" skips the offered calibration.
+        window.__drishti?.gaze?.closeResultCard(cmd.action === "card-not-now" ? "Escape" : "Space");
+        break;
+      case "head-sensitivity": {
+        // "head more sensitive" / "head sensitivity high". Saved, so every tab uses it.
+        const g = window.__drishti?.gaze;
+        const C = window.Drishti?.calibration;
+        if (!g || !C) {
+          sidebar.toast("Camera tracking is unavailable on this page", 3000);
+          break;
+        }
+        const target = cmd.level || C.stepHeadSensitivity(g.headSensitivity, cmd.op === "more" ? 1 : -1);
+        const changed = g.setHeadSensitivity(target, { recenter: true });
+        send(MSG.SET_SETTINGS, { patch: { headSensitivity: g.headSensitivity } }).catch(() => {});
+        const label = C.headSensitivityLabel(g.headSensitivity);
+        const hint = g.trackingMode === "head" ? "" : ". Used in Head Motion mode";
+        sidebar.toast(changed
+          ? `👤 Head sensitivity: ${label}${hint}`
+          : `👤 Head sensitivity is already ${label}${cmd.level ? "" : (cmd.op === "more" ? " (the highest)" : " (the lowest)")}`, 3500);
+        break;
+      }
       case "smoothing": {
         // Plan item G: WebGazer ridge smoothing. Saved, so every tab and page uses it.
         const g = window.__drishti?.gaze;
@@ -726,7 +785,10 @@
       dwell = new DwellEngine({
         dwellMs: settings.dwellMs,
         cooldownMs: settings.cooldownMs,
-        onState: (info) => sidebar.renderDwell(info),
+        onState: (info) => {
+          sidebar.renderDwell(info);
+          window.Drishti?.linkPickerInstance?.hover(info.zoneId); // highlight the link / area on the page
+        },
         onFire: (() => {
           const fire = makeFireHandler(sidebar);
           return (zone) => { noteDwell(zone); fire(zone); };
@@ -738,6 +800,37 @@
       console.error("[Drishti] sidebar construction failed:", err);
       return;
     }
+
+    // Keyboard shortcuts: ONE listener; the list (and matching rules) live in
+    // shortcuts.js. Each feature below registers its action with onShortcut().
+    const shortcutActions = {};
+    const onShortcut = (key, fn) => { shortcutActions[key] = fn; };
+    window.addEventListener("keydown", (e) => {
+      const key = window.Drishti?.matchShortcut?.(e);
+      const run = key && shortcutActions[key];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    });
+
+    // Links by gaze: the "Links" button opens a drawer of areas, then numbered links.
+    if (window.Drishti.LinkPicker) {
+      const picker = new window.Drishti.LinkPicker({
+        sidebar,
+        toast: (m, ms) => sidebar.toast(m, ms),
+        onTiles: () => dwell.setZones(sidebar.getZones()),
+      });
+      window.Drishti.linkPickerInstance = picker;
+      sidebar.onLinksClosedByAac(() => picker.close());
+    }
+
+    // Dwell time is user-adjustable (settings page or voice): every open tab follows
+    // a change at once, without a reload.
+    window.Drishti.dwellInstance = dwell;
+    ext.storage?.onChanged?.addListener((changes, area) => {
+      const next = area === "local" ? changes["drishti:settings"]?.newValue : null;
+      if (next && next.dwellMs !== undefined && next.dwellMs !== dwell.dwellMs) dwell.setDwellMs(next.dwellMs);
+    });
 
     let lastMouseMoveTime = 0;
 
@@ -772,7 +865,7 @@
     // Accuracy results from validation dots (CSV rows), saved with the tracking log.
     const validationLog = [];
     window.Drishti.validationLog = validationLog;
-    // Every raw gaze sample behind those results (drishti-samples-*.csv), so each
+    // Every raw gaze sample behind those results (tara-samples-*.csv), so each
     // figure can be recomputed: node tools/recompute-accuracy.js samples.csv accuracy.csv
     const SAMPLES_MAX_ROWS = 30000;
     const validationSamples = []; // [{ runId, rows }] — trimmed by whole runs only
@@ -827,6 +920,7 @@
         trackingMode: settings.trackingMode || "gaze",
         smoothing: settings.smoothing || "off",
         camera: settings.camera === "low" ? "low" : "high",
+        headSensitivity: settings.headSensitivity || "normal",
         onGaze: (x, y, mode) => {
           if (DR && mode !== "head") {
             const t = performance.now();
@@ -985,7 +1079,7 @@
         try {
           await send(MSG.SET_SETTINGS, { patch: { trackingMode: mode } });
         } catch (_) {}
-        sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+        sidebar.toast(modeSwitchMsg(mode), 4000);
       });
 
       // gazeWanted = the user's saved choice (shared by all tabs). Like voice, only the
@@ -1045,6 +1139,7 @@
         }
         if (next && typeof next.smoothing === "string") gaze.setSmoothing(next.smoothing);
         if (next && typeof next.camera === "string") gaze.setCamera(next.camera);
+        if (next && typeof next.headSensitivity === "string") gaze.setHeadSensitivity(next.headSensitivity);
       });
 
       sidebar.onGazeToggle(async () => {
@@ -1080,7 +1175,7 @@
         }
         if (on === gaze.running) {
           if (!on) sidebar.toast("Tracking is already off", 2500);
-          else if (switching) sidebar.toast(mode === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
+          else if (switching) sidebar.toast(modeSwitchMsg(mode), 4000);
           else sidebar.toast(gaze.trackingMode === "head" ? "👤 Head tracking is already on" : "👁️ Gaze is already on", 2500);
           return;
         }
@@ -1113,6 +1208,8 @@
         toast: (m, ms) => sidebar.toast(m, ms),
         startAudioProcessor: () => gaze?.startAudio?.(),
         stopAudioProcessor: () => gaze?.stopAudio?.(),
+        // Listen in Tara's extension frame: the microphone is allowed once, not per site.
+        frame: gaze?.speechStart ? gaze : null,
       });
 
       // voiceWanted = the user's saved choice (shared by all tabs). Only the VISIBLE
@@ -1157,42 +1254,26 @@
 
       sidebar.onVoiceToggle(toggleVoice);
 
-      // Quick keyboard shortcut Alt+V to toggle voice
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "v" || e.key === "V")) {
-          e.preventDefault();
-          toggleVoice();
-        }
+      // Alt+V: toggle voice
+      onShortcut("V", toggleVoice);
+
+      // Alt+H: pin / unpin the tracking-quality panel
+      onShortcut("H", () => {
+        handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
       });
 
-      // Quick keyboard shortcut Alt+H to pin / unpin the tracking-quality panel
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "h" || e.key === "H")) {
-          e.preventDefault();
-          handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
-        }
-      });
+      // Alt+C: re-center pointer / head pose
+      onShortcut("C", () => gaze?.recenter());
 
-      // Quick keyboard shortcut Alt+C to re-center pointer / head pose
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "c" || e.key === "C")) {
-          e.preventDefault();
-          gaze?.recenter();
-        }
-      });
-
-      // Quick keyboard shortcut Alt+M to toggle tracking mode (Eye Gaze vs Head Motion)
-      window.addEventListener("keydown", async (e) => {
-        if (e.altKey && (e.key === "m" || e.key === "M")) {
-          e.preventDefault();
-          const next = gaze?.trackingMode === "head" ? "gaze" : "head";
-          gaze?.setTrackingMode(next);
-          sidebar.setTrackingMode(next);
-          try {
-            await send(MSG.SET_SETTINGS, { patch: { trackingMode: next } });
-          } catch (_) {}
-          sidebar.toast(next === "head" ? "👤 Switched to Head Motion Mode" : "👁️ Switched to Eye Gaze Mode", 3000);
-        }
+      // Alt+M: toggle tracking mode (Eye Gaze vs Head Motion)
+      onShortcut("M", async () => {
+        const next = gaze?.trackingMode === "head" ? "gaze" : "head";
+        gaze?.setTrackingMode(next);
+        sidebar.setTrackingMode(next);
+        try {
+          await send(MSG.SET_SETTINGS, { patch: { trackingMode: next } });
+        } catch (_) {}
+        sidebar.toast(modeSwitchMsg(next), 4000);
       });
 
       // Real-time multi-tab synchronization of voice state
@@ -1225,13 +1306,8 @@
       window.Drishti.hintsInstance = hints;
       window.__drishti.hints = hints;
 
-      // Quick keyboard shortcut Alt+L to toggle link hints
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "l" || e.key === "L")) {
-          e.preventDefault();
-          hints.toggle();
-        }
-      });
+      // Alt+L: toggle link hints
+      onShortcut("L", () => hints.toggle());
     }
 
     // AAC Quick-Reply Speech Engine
@@ -1251,13 +1327,8 @@
         }
       });
 
-      // Quick keyboard shortcut Alt+A to toggle AAC mode
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "a" || e.key === "A")) {
-          e.preventDefault();
-          sidebar.toggleAac();
-        }
-      });
+      // Alt+A: toggle the Quick Talk (AAC) drawer
+      onShortcut("A", () => sidebar.toggleAac());
     }
 
     // Social Media Voice Dictation & Gaze Confirmation Guardrail
@@ -1271,23 +1342,13 @@
       window.Drishti.dictationInstance = dictation;
       window.__drishti.dictation = dictation;
 
-      // Quick keyboard shortcut Alt+D to toggle dictation on active input
-      window.addEventListener("keydown", (e) => {
-        if (e.altKey && (e.key === "d" || e.key === "D")) {
-          e.preventDefault();
-          startDictationOnPage(sidebar);
-        }
-      });
+      // Alt+D: dictation on the active input
+      onShortcut("D", () => startDictationOnPage(sidebar));
     }
 
-    // Quick keyboard shortcut Alt+S to share the page. A key press lets the browser
-    // open the share sheet (voice cannot); if it can't, the link is copied.
-    window.addEventListener("keydown", (e) => {
-      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "s" || e.key === "S")) {
-        e.preventDefault();
-        shareLink(sidebar);
-      }
-    });
+    // Alt+S: share the page. A key press lets the browser open the share sheet
+    // (voice cannot); if it can't, the link is copied.
+    onShortcut("S", () => shareLink(sidebar));
   }
 
   if (document.readyState === "loading") {

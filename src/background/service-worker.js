@@ -75,6 +75,7 @@ const DEFAULT_SETTINGS = {
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
   smoothing: "off", // gaze smoothing (WebGazer ridge λ): off / low / medium / high (plan item G)
   camera: "high", // camera resolution: "high" 1280×720 or "low" 640×480 (speed step S)
+  headSensitivity: "normal", // Head Motion: very-low / low / normal / high / very-high (settings page or voice)
   caregiverName: "", // "send to caregiver" (set on the options page)
   caregiverPhone: "", // international digits only, e.g. 8801712345678; "" = pick a contact
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)
@@ -110,9 +111,9 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case MSG.SAVE_FILE: {
-      // Only plain-text exports with a safe, Drishti-prefixed file name.
+      // Only plain-text exports with a safe, "tara-"-prefixed file name.
       const name = String(message.filename || "");
-      if (!/^drishti-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
+      if (!/^tara-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
         sendResponse({ ok: false, error: "invalid export" });
         return false;
       }
@@ -163,7 +164,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         if (ext.downloads) {
-          const filename = `drishti-screenshot-${Date.now()}.png`;
+          const filename = `tara-screenshot-${Date.now()}.png`;
           ext.downloads.download({ url: dataUrl, filename, saveAs: false }, (downloadId) => {
             const dlErr = ext.runtime.lastError;
             if (dlErr) {

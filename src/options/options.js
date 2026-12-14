@@ -1,4 +1,4 @@
-// Drishti 2.0 — Options page: caregiver name + WhatsApp number for "send to caregiver".
+// Tara — Options page: dwell time, head sensitivity, and caregiver name + WhatsApp number for "send to caregiver".
 // Settings go through the service worker (same store as everything else).
 
 (() => {
@@ -32,9 +32,75 @@
     return { name, phone: p.digits };
   }
 
+  // --- Dwell time: saved as soon as the slider changes -------------------------
+  const { clampDwellMs } = window.Drishti;
+  const dwellEl = $("dwell");
+  const dwellValueEl = $("dwellValue");
+  const dwellStatusEl = $("dwellStatus");
+  const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
+  const showDwell = (ms) => {
+    dwellValueEl.textContent = secs(ms);
+    dwellEl.setAttribute("aria-valuetext", secs(ms));
+  };
+  dwellEl.addEventListener("input", () => showDwell(clampDwellMs(dwellEl.value)));
+  dwellEl.addEventListener("change", async () => {
+    const ms = clampDwellMs(dwellEl.value);
+    try {
+      await send("drishti:set-settings", { patch: { dwellMs: ms } });
+      dwellStatusEl.textContent = `Saved: ${secs(ms)}.`;
+    } catch (e) {
+      dwellStatusEl.textContent = "Couldn't save: " + (e?.message || e);
+    }
+  });
+
+  // --- Head sensitivity: five choices, saved at once ----------------------------
+  const C = window.Drishti.calibration;
+  const headEl = $("headChoices");
+  const headStatusEl = $("headStatus");
+  const headButtons = C.HEAD_SENSITIVITY.map((h) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.dataset.level = h.level;
+    b.innerHTML = `${h.label}<small>about ±${h.deg}°</small>`;
+    b.addEventListener("click", () => saveHead(h.level));
+    headEl.appendChild(b);
+    return b;
+  });
+  function showHead(level) {
+    for (const b of headButtons) {
+      const on = b.dataset.level === level;
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1; // radio group: one tab stop, arrows move
+    }
+  }
+  async function saveHead(level) {
+    showHead(level);
+    try {
+      await send("drishti:set-settings", { patch: { headSensitivity: level } });
+      headStatusEl.textContent = `Saved: ${C.headSensitivityLabel(level)}.`;
+    } catch (e) {
+      headStatusEl.textContent = "Couldn't save: " + (e?.message || e);
+    }
+  }
+  headEl.addEventListener("keydown", (e) => {
+    const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const cur = headButtons.find((b) => b.getAttribute("aria-checked") === "true")?.dataset.level;
+    const next = C.stepHeadSensitivity(cur, dir);
+    saveHead(next);
+    headButtons.find((b) => b.dataset.level === next).focus();
+  });
+  showHead(C.DEFAULT_HEAD_SENSITIVITY);
+
   async function load() {
     try {
       const r = await send("drishti:get-settings");
+      showHead(C.headSensitivityLevel(r?.settings?.headSensitivity));
+      const ms = clampDwellMs(r?.settings?.dwellMs);
+      dwellEl.value = String(ms);
+      showDwell(ms);
       nameEl.value = r?.settings?.caregiverName || "";
       phoneEl.value = r?.settings?.caregiverPhone ? "+" + r.settings.caregiverPhone : "";
     } catch (e) {
@@ -59,7 +125,7 @@
   $("test").addEventListener("click", () => {
     const v = readForm();
     if (!v) return;
-    window.open(whatsappUrl(v.phone, "Test message from Drishti 2.0"), "_blank", "noopener");
+    window.open(whatsappUrl(v.phone, "Test message from Tara"), "_blank", "noopener");
     status("WhatsApp opened in a new tab. Close it without sending if this was just a test.", "ok");
   });
 

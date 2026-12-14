@@ -1,6 +1,6 @@
 // Tests for tools/recompute-accuracy.js — an examiner-runnable check that every
-// accuracy number in drishti-accuracy-*.csv follows from the raw gaze samples in
-// drishti-samples-*.csv. Run with: npm test
+// accuracy number in tara-accuracy-*.csv follows from the raw gaze samples in
+// tara-samples-*.csv. Run with: npm test
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
