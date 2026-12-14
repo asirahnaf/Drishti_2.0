@@ -910,6 +910,41 @@
       const s = [...steadySteps].sort((a, b) => a - b);
       return s[s.length >> 1];
     };
+    // Glide: the eye-gaze pointer slides to each new spot (gaze-filter.js Glide) instead
+    // of jumping there. It runs on the screen refresh, and feeds the drawn pointer AND
+    // the dwell point, so what you see is what fills.
+    const glide = window.Drishti?.gazeFilter ? new window.Drishti.gazeFilter.Glide() : null;
+    let glideRaf = 0;
+    const glideTick = (now) => {
+      glideRaf = 0;
+      const p = glide.step(now);
+      if (!p) return;
+      drawPointer(p.x, p.y, "gaze");
+      if (p.moving) glideRaf = requestAnimationFrame(glideTick);
+    };
+    const startGlide = () => { if (!glideRaf) glideRaf = requestAnimationFrame(glideTick); };
+    const stopGlide = () => {
+      if (glideRaf) cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
+      glide?.reset();
+    };
+    // Draw the pointer and feed the dwell engine. When hovering a button, the DRAWN
+    // pointer is pulled 45% toward its centre; the dwell point stays where you look.
+    function drawPointer(px, py, mode) {
+      let cursorX = px;
+      let cursorY = py;
+      if (dwell.zoneId) {
+        const btnObj = sidebar.buttons.get(dwell.zoneId);
+        if (btnObj?.el) {
+          const r = btnObj.el.getBoundingClientRect();
+          cursorX = 0.55 * px + 0.45 * (r.left + r.width / 2);
+          cursorY = 0.55 * py + 0.45 * (r.top + r.height / 2);
+        }
+      }
+      sidebar.updateGazeCursor(cursorX, cursorY, true);
+      dwell.update(px, py, mode === "head" ? "head" : "gaze");
+      window.Drishti?.dictationInstance?.updatePointer(cursorX, cursorY);
+    }
     let gaze = null;
     let voice = null;
 
@@ -1029,34 +1064,23 @@
               }
             }
 
-            // Natural Smooth Gaze Tracking:
-            // Cursor follows smoothed gaze position. When hovering, gently bias 45% toward button center.
-            let cursorX = smoothedX;
-            let cursorY = smoothedY;
-            if (dwell.zoneId) {
-              const btnObj = sidebar.buttons.get(dwell.zoneId);
-              if (btnObj?.el) {
-                const r = btnObj.el.getBoundingClientRect();
-                const centerX = r.left + r.width / 2;
-                const centerY = r.top + r.height / 2;
-                // Stronger magnetic pull (45%) locks the visual cursor onto the button center
-                cursorX = 0.55 * smoothedX + 0.45 * centerX;
-                cursorY = 0.55 * smoothedY + 0.45 * centerY;
-              }
+            if (glide && fixFilter && mode !== "head") {
+              glide.setTarget(smoothedX, smoothedY, performance.now()); // drawn by glideTick
+              startGlide();
+            } else {
+              drawPointer(smoothedX, smoothedY, mode);
             }
-            sidebar.updateGazeCursor(cursorX, cursorY, true);
-
-            dwell.update(smoothedX, smoothedY, mode === "head" ? "head" : "gaze");
-            window.Drishti?.dictationInstance?.updatePointer(cursorX, cursorY);
           } else {
             smoothedX = null;
             smoothedY = null;
+            stopGlide();
             sidebar.updateGazeCursor(0, 0, false);
           }
         },
         onCalibComplete: () => {
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         },
         onValidation: (rep, info) => {
           const cal = window.Drishti?.calibration;
@@ -1089,6 +1113,7 @@
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         },
         onRestored: () => {
           // Quick check after reusing a saved calibration: is the user still sitting
@@ -1169,6 +1194,7 @@
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         }
         // A tab hidden mid-calibration ends it; that is a pause, not "turn Gaze off".
         if (persist && (on || document.visibilityState === "visible")) {

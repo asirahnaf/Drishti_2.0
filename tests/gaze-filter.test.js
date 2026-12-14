@@ -68,3 +68,48 @@ test("after a pause in tracking, it starts afresh where the eyes are now", () =>
   const p = f.push(900, 600, t.t);
   assert.deepEqual([p.x, p.y], [900, 600]);
 });
+
+// --- Glide: the pointer slides to a new spot instead of teleporting -----------------
+const { Glide } = require("../src/content/gaze-filter.js");
+
+test("glide: a new spot is reached smoothly in about a quarter second, never in one jump", () => {
+  const g = new Glide();
+  g.setTarget(100, 100, 0);
+  g.step(0);
+  g.setTarget(700, 100, 10); // the eyes jumped 600 px
+  const path = [];
+  for (let t = 16; t <= 400; t += 16) path.push(g.step(t));
+  const steps = path.map((p, i) => p.x - (i ? path[i - 1].x : 100));
+  assert.ok(Math.max(...steps) < 600 * 0.5, `largest single-frame move ${Math.max(...steps).toFixed(0)} px of 600`);
+  assert.ok(steps.every((d) => d >= 0), "moves one way only, no overshoot");
+  const at100 = path.find((p, i) => (i + 1) * 16 >= 100);
+  assert.ok(at100.x > 100 + 600 * 0.75, `most of the way after 0.1 s (${at100.x.toFixed(0)})`);
+  const arrived = path.findIndex((p) => !p.moving);
+  assert.ok(arrived > 0 && (arrived + 1) * 16 <= 300, `arrived after ${(arrived + 1) * 16} ms`);
+  assert.equal(path.at(-1).x, 700);
+});
+
+test("glide: the first point, and the first after a pause, appear at once", () => {
+  const g = new Glide();
+  g.setTarget(300, 200, 1000);
+  assert.deepEqual(g.step(1016), { x: 300, y: 200, moving: false });
+  g.setTarget(900, 600, 3000); // 2 s later
+  assert.deepEqual(g.step(3016), { x: 900, y: 600, moving: false });
+});
+
+test("glide: a late frame doesn't make it jump (step capped at ~2 frames)", () => {
+  const g = new Glide();
+  g.setTarget(0, 0, 0); g.step(0);
+  g.setTarget(1000, 0, 5);
+  const p = g.step(500); // half a second late
+  assert.ok(p.x < 1000 * 0.6, `moved ${p.x.toFixed(0)} px, not all the way`);
+});
+
+test("glide: after resting on a spot, the next move still starts gently (no first-frame jump)", () => {
+  const g = new Glide();
+  g.setTarget(200, 300, 0);
+  for (let t = 16; t < 200; t += 16) g.step(t); // at rest; the loop stops here
+  g.setTarget(880, 300, 200); // 0.2 s at rest… then the eyes jump 680 px
+  const first = g.step(210); // the next screen refresh, 10 ms later
+  assert.ok(first.x - 200 < 680 * 0.3, `first frame moved ${Math.round(first.x - 200)} px of 680`);
+});

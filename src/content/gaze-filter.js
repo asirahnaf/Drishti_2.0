@@ -14,6 +14,9 @@
 // The radius follows the camera's own noise (measured continuously), so it holds
 // steady in poor light and stays quick in good light.
 //
+// The filter decides WHERE the pointer is; Glide (below) animates it there, so it
+// slides to a new spot instead of teleporting.
+//
 // Pure and unit-tested (tests/gaze-filter.test.js). Simulation results: README §8.
 
 (() => {
@@ -128,7 +131,58 @@
     }
   }
 
-  const api = { FixationFilter, DEFAULTS };
+  /**
+   * Glide: the drawn pointer (and dwell point) moves smoothly to each new spot instead
+   * of jumping there. Exponential approach, time constant tauMs: with 45 ms it covers
+   * 89% of the way in 0.1 s and lands (within 2 px) in about a quarter second. Driven by the screen refresh
+   * (requestAnimationFrame), not the ~30 fps camera, so the motion is smooth.
+   */
+  class Glide {
+    constructor({ tauMs = 45, snapAfterMs = 400, doneAt = 2, maxStepMs = 34 } = {}) {
+      this.o = { tauMs, snapAfterMs, doneAt, maxStepMs };
+      this.reset();
+    }
+
+    reset() {
+      this.pos = null;
+      this.target = null;
+      this.lastT = null;
+      this.lastTargetT = -Infinity;
+      this.resting = true; // arrived; the animation loop has stopped
+    }
+
+    /** A new place to glide to. After a pause (or at the start) it appears there at once. */
+    setTarget(x, y, t) {
+      if (!this.pos || t - this.lastTargetT > this.o.snapAfterMs) {
+        this.pos = { x, y };
+        this.lastT = t;
+      } else if (this.resting) {
+        // It was at rest, so no frames ran: its clock starts now, or the first frame
+        // after a long rest would cover a big part of the way in one jump.
+        this.lastT = t;
+      }
+      this.resting = false;
+      this.target = { x, y };
+      this.lastTargetT = t;
+    }
+
+    /** Advance to time t (ms); returns { x, y, moving } or null before any target. */
+    step(t) {
+      if (!this.target) return null;
+      // Frames can be late (a busy page): never take a bigger step than ~2 frames' worth.
+      const dt = Math.max(0, Math.min(this.o.maxStepMs, t - (this.lastT ?? t)));
+      this.lastT = t;
+      const k = 1 - Math.exp(-dt / this.o.tauMs);
+      this.pos.x += (this.target.x - this.pos.x) * k;
+      this.pos.y += (this.target.y - this.pos.y) * k;
+      const left = Math.hypot(this.target.x - this.pos.x, this.target.y - this.pos.y);
+      if (left < this.o.doneAt) this.pos = { ...this.target };
+      this.resting = left < this.o.doneAt;
+      return { x: this.pos.x, y: this.pos.y, moving: !this.resting };
+    }
+  }
+
+  const api = { FixationFilter, Glide, DEFAULTS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.Drishti = window.Drishti || {};
