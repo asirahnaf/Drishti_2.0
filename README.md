@@ -171,7 +171,14 @@ flowchart TD
 - Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
 - **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
-### 8. Opentrack-Inspired Accela Velocity Damping Filter ([`content.js`](src/content/content.js))
+### 8. Steady Pointer: Fixation Filter for Eye Gaze ([`gaze-filter.js`](src/content/gaze-filter.js)) and Accela Filter for Head Motion ([`content.js`](src/content/content.js))
+- **Why:** webcam gaze points jump 40–130 px from frame to frame even while the eyes are still (WebGazer's own Kalman filter is off). The Accela filter below treated any jump over 65 px as a real eye movement and followed it, so most of that noise reached the pointer.
+- **Fixation filter (eye gaze):** eyes rest on a spot, then jump. While the points stay within a radius of the current fixation, the pointer is the **average** of its recent points (up to 20, ≤ 0.9 s), so noise cancels and the pointer holds still. When **3 points in a row** agree on a place outside the radius, it is a real eye movement: a new fixation starts there at once. A single wild point (a blink, a glint) is ignored. A shorter hop inside the radius, like moving to the next sidebar button, is followed once the latest 6 points clearly agree on the new place.
+- **Adapts to the camera:** the radius is 2.8 × the noise it measures continuously (σ from the median frame-to-frame step), kept between 90 and 240 px: steady in poor light, quick in good light. After 0.4 s without gaze points it starts afresh.
+- **Simulation** (5 min of looking at targets with Gaussian noise plus 3% outliers at 30 fps): at σ = 50 px the pointer's shake (median frame-to-frame step while looking at one spot) fell from **67 px to 3.5 px**, and the time to settle on a new target from 1.7 s to 0.07 s (median). At σ = 110 px: 145 px → 7 px. Real webcam noise may also drift slowly, which a filter can't remove; that is calibration's job.
+- **In Edge:** 2 s of synthetic σ = 50 px gaze aimed at the Down button gave a pointer shake of 4 px with the fixation filter vs 63 px with the old one, and 44/50 vs 34/50 points inside the button.
+- **Shown and logged:** the tracking panel shows *"shake 78 → 4 px"* (before and after the filter); the tracking log adds `steady_px`, `fix_radius_px` and `noise_sigma_px` at the end of each row.
+- **Head Motion mode keeps the Accela filter** (head tracking is far less noisy):
 - **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
   $$\alpha = \alpha_{\min} + (\alpha_{\max} - \alpha_{\min}) \cdot \left(\frac{\text{dist} - D_{\text{deadband}}}{D_{\text{saccade}} - D_{\text{deadband}}}\right)^{1.5}$$
   - **Stationary / Button Dwell ($\le 3.5\text{px}$):** Deadband freezes sensor noise and micro-tremors completely, preventing jitter and accidental dwell drops.
@@ -268,6 +275,7 @@ src/
 │   ├── calibration.js            Calibration & validation maths (shared with the gaze frame)
 │   ├── drift.js                  Accuracy-drift estimate from button fires & clicks
 │   ├── gaze.js                   Content-side gaze controller, calibration & validation UI
+│   ├── gaze-filter.js            Steady pointer: fixation filter for eye gaze (unit-tested)
 │   ├── voice-parser.js           Phonetic voice-command parser (pure, unit-tested)
 │   ├── voice.js                  Web Speech engine & silence auto-recovery
 │   ├── hints.js                  Vimium-style numbered link hint badges & speech click dispatcher

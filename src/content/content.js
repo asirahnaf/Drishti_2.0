@@ -898,6 +898,18 @@
     // hover → ring → fire flow is identical to the mouse.
     let smoothedX = null;
     let smoothedY = null;
+    // Eye gaze: the fixation filter (gaze-filter.js) holds the pointer still while the
+    // eyes rest and jumps at once when they move. Head mode keeps the Accela filter
+    // below (head tracking is far less noisy). steadySteps: the filtered pointer's
+    // frame-to-frame steps, for the HUD / log ("shake after filtering").
+    const fixFilter = window.Drishti?.gazeFilter ? new window.Drishti.gazeFilter.FixationFilter() : null;
+    const steadySteps = [];
+    let lastFilterMode = null;
+    const steadyPx = () => {
+      if (steadySteps.length < 8) return null;
+      const s = [...steadySteps].sort((a, b) => a - b);
+      return s[s.length >> 1];
+    };
     let gaze = null;
     let voice = null;
 
@@ -978,7 +990,17 @@
             const curX = Math.max(0, Math.min(window.innerWidth, x));
             const curY = Math.max(0, Math.min(window.innerHeight, y));
 
-            if (smoothedX === null || smoothedY === null) {
+            if (mode !== lastFilterMode) { fixFilter?.reset(); steadySteps.length = 0; lastFilterMode = mode; }
+            if (fixFilter && mode !== "head") {
+              const prevX = smoothedX, prevY = smoothedY;
+              const out = fixFilter.push(curX, curY, performance.now());
+              smoothedX = out.x;
+              smoothedY = out.y;
+              if (prevX !== null) {
+                steadySteps.push(Math.hypot(smoothedX - prevX, smoothedY - prevY));
+                if (steadySteps.length > 45) steadySteps.shift();
+              }
+            } else if (smoothedX === null || smoothedY === null) {
               smoothedX = curX;
               smoothedY = curY;
             } else {
@@ -1075,6 +1097,9 @@
         },
         onQuality: (raw) => {
           if (!assessQuality) return;
+          if (fixFilter && raw.mode !== "head") {
+            raw = { ...raw, steadyPx: steadyPx(), fixRadiusPx: fixFilter.radius, noiseSigmaPx: fixFilter.noise };
+          }
           const q = assessQuality(raw);
           hud?.update(q, raw);
           // HUD part 2: what has been MEASURED for this setup (never a live accuracy claim).
