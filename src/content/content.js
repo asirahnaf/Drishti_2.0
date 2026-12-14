@@ -234,6 +234,12 @@
         return;
       }
 
+      // Tara start page tiles (src/start/start.js): sites, Search, Quick Talk, Calibrate
+      if (zone.id.startsWith("start-")) {
+        window.Drishti?.startPage?.fire(zone.id);
+        return;
+      }
+
       // Links drawer tiles (link-picker.js): areas, numbered links, More / Areas / Close
       if (zone.id.startsWith("lnk-")) {
         window.Drishti?.linkPickerInstance?.fire(zone.id);
@@ -762,6 +768,8 @@
     }
 
     let sidebar, dwell;
+    // Dwell targets: the sidebar's buttons, plus the big tiles on Tara's start page.
+    const allZones = () => [...sidebar.getZones(), ...(window.Drishti?.startPage?.getZones() || [])];
     let noteDwell = () => {}; // set once gaze exists (click-based drift, HUD part 2)
     try {
       sidebar = new Sidebar(host);
@@ -770,6 +778,7 @@
         cooldownMs: settings.cooldownMs,
         onState: (info) => {
           sidebar.renderDwell(info);
+          window.Drishti?.startPage?.renderDwell(info);
           window.Drishti?.linkPickerInstance?.hover(info.zoneId); // highlight the link / area on the page
         },
         onFire: (() => {
@@ -777,7 +786,7 @@
           return (zone) => { noteDwell(zone); fire(zone); };
         })(),
       });
-      dwell.setZones(sidebar.getZones());
+      dwell.setZones(allZones());
       dwell.start();
     } catch (err) {
       console.error("[Drishti] sidebar construction failed:", err);
@@ -801,7 +810,7 @@
       const picker = new window.Drishti.LinkPicker({
         sidebar,
         toast: (m, ms) => sidebar.toast(m, ms),
-        onTiles: () => dwell.setZones(sidebar.getZones()),
+        onTiles: () => dwell.setZones(allZones()),
       });
       window.Drishti.linkPickerInstance = picker;
       sidebar.onLinksClosedByAac(() => picker.close());
@@ -1179,6 +1188,11 @@
       console.warn("[Drishti] GazeController missing — mouse only (check manifest)");
       window.__drishti = { host, settings, sidebar, dwell, MSG };
     }
+    // For Tara's start page: its tiles join the dwell zones whenever they are (re)drawn,
+    // and its Calibrate tile runs the same command as voice "calibrate".
+    window.__drishti.refreshZones = () => dwell.setZones(allZones());
+    window.__drishti.runCommand = (cmd) => handleVoiceCommand(cmd, sidebar);
+    window.__drishti.refreshZones();
 
     // Voice Engine (Multimodal Voice & Command Navigation)
     const { VoiceEngine } = window.Drishti || {};
@@ -1302,7 +1316,7 @@
 
       // Sync dwell zones whenever AAC drawer opens or closes
       sidebar.onAacToggle((isOpen) => {
-        dwell.setZones(sidebar.getZones());
+        dwell.setZones(allZones());
         if (isOpen) {
           sidebar.toast("🗣️ Quick Talk Menu: Gaze at any phrase to speak aloud", 3000);
         }

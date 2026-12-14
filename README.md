@@ -198,6 +198,15 @@ flowchart TD
 
 ---
 
+### 12. Tara Start Page ([`start.html`](src/start/start.html), [`start.js`](src/start/start.js))
+The browser's own new-tab page can't run extensions, so a gaze-only user who opened the browser or a new tab had no sidebar. Tara replaces the new-tab page with its own (the browser opens it at startup too, unless set to reopen old tabs).
+- **The whole of Tara runs there:** the page loads the same scripts the extension adds to websites, so the sidebar, gaze, voice, dwell time and head sensitivity work as on any site. A test keeps its script list in step with `manifest.json`.
+- **Big tiles, opened by dwell** (gaze, head or mouse) or a click: **Search the web**, six favourite sites, **Quick Talk** and **Calibrate**. A green ring fills around a tile as you look at it; looking away cancels.
+  - **Search:** look at it, then say what to find and *"send"*. Saying *"search for cricket scores"* works from anywhere on the page. Results come from Google.
+  - **Sites:** YouTube, Google, Wikipedia, WhatsApp, Facebook and BBC News by default. A carer can change them under **Start page tiles** on the Tara settings page ([`options.html`](src/options/options.html)): up to six, web addresses only (never `javascript:` or `file:`). Icons are the browser's own saved icon for the site (the `favicon` permission), or a big letter for a site not yet visited.
+- **Calm and readable:** a large clock and greeting, Gaze / Voice status chips, a rotating voice tip, dark high-contrast colours; animation stops for people whose system asks for reduced motion.
+- **First-time hint:** *"Look at a tile for a moment to open it"*, with a small tile that fills to show how. It goes away once a tile has been opened.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Description |
@@ -226,9 +235,10 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
 2. Enable **Developer mode** (top-right or left sidebar).
 3. Click **Load unpacked** and select this directory (the root folder containing `manifest.json`).
 4. **Tara — Gaze + Voice Browser Companion** will appear in your extensions list.
+5. **Open a new tab once (needs a hand, one time only).** Tara replaces the new-tab page, and the browser asks whether to keep that: in Edge choose **Keep changes**; in Chrome, keep it when the *"Change back to Google?"* bar appears. After that, the browser and every new tab open on Tara's start page.
 
 ### Usage
-1. Open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
+1. Open a new tab for Tara's start page and dwell on a tile, or open any standard website (e.g. [YouTube](https://www.youtube.com), [Wikipedia](https://www.wikipedia.org), or [Reddit](https://www.reddit.com)).
 2. **Gaze Control:** Click **"Gaze off"** to start the camera and calibrate (with voice on, say *"calibrate"* to redo it later), then glance at the right 35% of the screen to dwell-activate `Up`, `Links`, `Quick Talk`, or `Down`. Use **Links** to click a link by gaze: pick the area (A–D), then the number.
 3. **Voice Control:** Click **"Voice off"** (or press `Alt + V`). The first time, Edge asks for the microphone: click **Allow** once and voice works on every site. Speak commands like the ones below; you can optionally start with *"Hey Tara"* (the old *"Hey Drishti"* still works):
    - *"Show links"* → then *"Click 4"* to follow a link.
@@ -267,8 +277,12 @@ src/
 │   ├── like-match.js             Recognises "like" buttons (never Dislike/Unlike) for voice "like"
 │   ├── share.js                  Share / copy link, WhatsApp "send to caregiver" link builder (pure parts unit-tested)
 │   └── content.js                Content script orchestrator, voice router, pointer filter
+├── start/
+│   ├── start.html                Tara start page (new tab): loads Tara's scripts + big site / Search / Quick Talk tiles
+│   ├── start.css
+│   └── start.js                  Start page tiles, clock, hint; pure helpers unit-tested
 ├── options/
-│   ├── options.html              Tara settings page: dwell time, head sensitivity, caregiver name & WhatsApp number
+│   ├── options.html              Tara settings page: dwell time, head sensitivity, start page tiles, caregiver name & WhatsApp number
 │   └── options.js
 ├── gaze/
 │   ├── frame.html                Extension-origin iframe hosting the camera & trackers

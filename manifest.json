@@ -40,8 +40,13 @@
   "permissions": [
     "storage",
     "tabs",
-    "downloads"
+    "downloads",
+    "favicon"
   ],
+
+  "chrome_url_overrides": {
+    "newtab": "src/start/start.html"
+  },
 
   "host_permissions": [
     "<all_urls>"
