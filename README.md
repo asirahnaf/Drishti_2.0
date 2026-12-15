@@ -196,6 +196,12 @@ flowchart TD
 - **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. Above 70 px the HUD shows *"Pointer is noisy"*. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
 
+### 12. User-Study Measurement Kit ([`study/`](study/), [`tools/study-analysis.js`](tools/study-analysis.js))
+- **Task page** ([`study/tasks.html`](study/tasks.html)): timed scrolling to a marked section, 30 s of reading (unwanted scrolls counted), opening named links with the Links button (dwell), by voice and with the mouse, and dictating two sentences (word error rate). One CSV row per trial; the experimenter steps through with Ctrl+Enter.
+- **Questionnaires** ([`study/questionnaires.html`](study/questionnaires.html)): background, SUS and raw NASA-TLX after each condition, and a final ranking.
+- **Analysis**: `node tools/study-analysis.js study-data` reads one folder per participant (task, form, tracking and accuracy CSVs) and writes `participants.csv` and `report.md` with mean (SD), median per condition and exact Wilcoxon signed-rank tests (gaze vs head, dwell vs voice).
+- **Protocol**: [`study/PROTOCOL.md`](study/PROTOCOL.md) — setup checklist, consent, counterbalanced order, step-by-step session. Participant data goes in `study-data/`, which git ignores.
+
 ---
 
 ## Keyboard Shortcuts
@@ -278,9 +284,15 @@ src/
     ├── mediapipe/face_mesh/      Bundled FaceMesh solution assets & WASM
     ├── rnnoise/                  Bundled RNNoise WASM noise suppressor
     └── webgazer.js               Bundled WebGazer library (patched with 300-slot data window)
+study/
+├── tasks.html / tasks.js         Timed study tasks (scroll, reading, links, dictation) → CSV
+├── questionnaires.html / .js     Background, SUS, NASA-TLX, final ranking → CSV
+└── PROTOCOL.md                   How to run one study session
 tests/                            Node unit & security tests (`npm test`)
 tools/
-└── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
+├── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
+├── study-stats.js                CSV, SUS, NASA-TLX, word error rate, Wilcoxon signed-rank (shared by study pages & analysis)
+└── study-analysis.js             Study CSVs → participants.csv + report.md
 ```
 
 ---

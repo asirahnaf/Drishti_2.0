@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tara study — questionnaires</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px/1.5 system-ui, "Segoe UI", sans-serif; color: #1d1d1f; background: #fafafa; }
+  main { width: min(60vw, 860px); margin: 24px 32px 80px; }
+  h1 { font-size: 26px; margin: 0 0 12px; }
+  h2 { font-size: 21px; margin: 28px 0 8px; }
+  label.top { display: block; margin: 12px 0 4px; font-weight: 600; }
+  input[type=text], input[type=number], select, textarea { font: inherit; padding: 6px 10px; }
+  .q { padding: 12px 0; border-bottom: 1px solid #e3e3e8; }
+  .q .text { font-weight: 600; }
+  .scale { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .scale label { display: inline-flex; flex-direction: column; align-items: center; min-width: 54px; font-size: 15px; }
+  .ends { font-size: 14px; color: #6e6e73; }
+  .tlx input[type=range] { width: 100%; }
+  .tlx .ends { display: flex; justify-content: space-between; }
+  .val { font-weight: 600; margin-left: 8px; }
+  button { font: inherit; padding: 8px 18px; border-radius: 10px; border: 2px solid #3a3a3c; background: #fff; cursor: pointer; }
+  #msg { margin-top: 12px; font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tara study — questionnaires</h1>
+  <p>The experimenter may read the questions aloud and fill in the answers.</p>
+  <form id="form">
+    <label class="top" for="participant">Participant ID</label>
+    <input type="text" id="participant" placeholder="P01" required>
+    <label class="top" for="kind">Questionnaire</label>
+    <select id="kind">
+      <option value="condition">After a condition: SUS + NASA-TLX</option>
+      <option value="background">Background (once, at the start)</option>
+      <option value="final">Final (once, at the end)</option>
+    </select>
+    <div id="condWrap">
+      <label class="top" for="condition">Condition just finished</label>
+      <select id="condition">
+        <option value="gaze">gaze</option>
+        <option value="head">head</option>
+        <option value="mouse">mouse</option>
+      </select>
+    </div>
+    <div id="sections"></div>
+    <p><button type="submit">Save answers (downloads a CSV)</button></p>
+    <div id="msg" role="status"></div>
+  </form>
+</main>
+<script src="../tools/study-stats.js"></script>
+<script src="questionnaires.js"></script>
+</body>
+</html>
