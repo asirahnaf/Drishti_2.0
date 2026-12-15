@@ -129,5 +129,48 @@
     status("WhatsApp opened in a new tab. Close it without sending if this was just a test.", "ok");
   });
 
+  // --- Start page tiles: up to six sites (name + web address) --------------------
+  const St = window.Drishti.start;
+  const sitesStatusEl = $("sitesStatus");
+  const siteRows = [];
+  for (let i = 0; i < St.MAX_SITES; i++) {
+    const name = document.createElement("input");
+    name.type = "text"; name.maxLength = 24; name.autocomplete = "off";
+    name.setAttribute("aria-label", `Tile ${i + 1} name`);
+    const url = document.createElement("input");
+    url.type = "url"; url.maxLength = 300; url.autocomplete = "off"; url.placeholder = "https://";
+    url.setAttribute("aria-label", `Tile ${i + 1} web address`);
+    $("sitesGrid").append(name, url);
+    siteRows.push({ name, url });
+  }
+  function showSites(sites) {
+    siteRows.forEach((r, i) => { r.name.value = sites[i]?.name || ""; r.url.value = sites[i]?.url || ""; });
+  }
+  async function saveSites(list) {
+    try {
+      await ext.storage.local.set({ [St.SITES_KEY]: list });
+      showSites(St.normalizeSites(list));
+      sitesStatusEl.textContent = list ? "Saved. Open a new tab to see the tiles." : "Back to the usual six tiles.";
+    } catch (e) {
+      sitesStatusEl.textContent = "Couldn't save: " + (e?.message || e);
+    }
+  }
+  $("saveSites").addEventListener("click", () => {
+    const list = [];
+    for (const [i, r] of siteRows.entries()) {
+      if (!r.url.value.trim()) continue;
+      const url = St.cleanUrl(r.url.value);
+      if (!url) {
+        sitesStatusEl.textContent = `Tile ${i + 1}: "${r.url.value.trim()}" isn't a web address. Try something like youtube.com.`;
+        r.url.focus();
+        return;
+      }
+      list.push({ name: St.siteName(r.name.value, url), url });
+    }
+    saveSites(list.length ? list : null);
+  });
+  $("resetSites").addEventListener("click", () => saveSites(null));
+  ext.storage.local.get(St.SITES_KEY).then((got) => showSites(St.normalizeSites(got[St.SITES_KEY])));
+
   load();
 })();
