@@ -27,6 +27,9 @@
     .choices button[aria-checked=true] { background: #1a73e8; color: #fff; border-color: #0b4fb3; }
     .choices button[aria-checked=true] small { color: #e8f0fe; }
     .choices button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+    .sites-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px 12px; margin-top: 10px; }
+    .sites-grid input { margin-top: 0; font-size: 18px; padding: 10px; }
+    .sites-grid .head { font-weight: 600; font-size: 16px; color: #555; }
     .scale { display: flex; justify-content: space-between; color: #555; font-size: 15px; }
   </style>
 </head>
@@ -48,6 +51,18 @@
   <div id="headHint" class="hint">Higher needs smaller movements and is less tiring, but small shakes move the pointer more. Lower needs bigger movements and is steadier, which helps with tremor. Saved at once. By voice: <code>head more sensitive</code> / <code>head less sensitive</code>.</div>
   <div id="headStatus" class="hint" role="status" aria-live="polite"></div>
 
+  <h2>Start page tiles</h2>
+  <p>Tara's start page opens with the browser and in every new tab. It has six big site tiles that open by looking at them.</p>
+  <div id="sitesGrid" class="sites-grid">
+    <div class="head">Name</div><div class="head">Web address</div>
+  </div>
+  <div class="hint">Leave a row empty to have fewer tiles. Only web addresses (https://…) are allowed.</div>
+  <div class="row">
+    <button id="saveSites" type="button">Save tiles</button>
+    <button id="resetSites" type="button" class="secondary">Back to the usual six</button>
+  </div>
+  <div id="sitesStatus" class="hint" role="status" aria-live="polite"></div>
+
   <h2>Send to caregiver</h2>
   <p>Saying <code>send to caregiver</code> opens WhatsApp Web in a new tab, with the page title and link already typed in a chat to this number. Nothing is sent until someone presses Send.</p>
 
@@ -67,6 +82,7 @@
   <script src="../content/share.js"></script>
   <script src="../content/dwell.js"></script>
   <script src="../content/calibration.js"></script>
+  <script src="../start/start.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

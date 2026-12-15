@@ -224,6 +224,17 @@
   // Step 2+: what happens when a zone fires. DOM-independent actions (scroll,
   // Quick Talk) are wired now — they need no site markup so they never break (§4, §8).
   // Site-specific actions (like/comment/react) arrive with the APIs in Step 6.
+  // Where the eyes (or mouse) last were on the PAGE, not on the sidebar: Up / Down
+  // scroll the panel under it (scroll.js). Recorded by the dwell input wrapper in init().
+  let lastPagePoint = null;
+  const SIDEBAR_SPACE = 120;
+  function scrollByGaze(dir) {
+    const S = window.Drishti?.scroll;
+    const fresh = lastPagePoint && Date.now() - lastPagePoint.t < 60_000 ? lastPagePoint : null;
+    if (S) S.scrollPage(dir, fresh);
+    else window.scrollBy({ top: dir * 0.8 * window.innerHeight, behavior: "smooth" });
+  }
+
   function makeFireHandler(sidebar) {
     return (zone) => {
       sidebar.flashFire(zone.id);
@@ -231,6 +242,18 @@
       // Handle AAC Quick-Reply phrase buttons
       if (zone.id.startsWith("aac-")) {
         window.Drishti?.aacInstance?.triggerPhrase(zone.id, sidebar);
+        return;
+      }
+
+      // Tara start page tiles (src/start/start.js): sites, Search, Quick Talk, Calibrate
+      if (zone.id.startsWith("start-")) {
+        window.Drishti?.startPage?.fire(zone.id);
+        return;
+      }
+
+      // More drawer tiles (more-menu.js): Back, tabs, Pause / Resume, Voice, mode, full screen
+      if (zone.id.startsWith("mnu-")) {
+        window.Drishti?.moreMenu?.fire(zone.id);
         return;
       }
 
@@ -242,13 +265,17 @@
 
       switch (zone.id) {
         case "up":
-          window.scrollBy({ top: -0.8 * window.innerHeight, behavior: "smooth" });
-          break;
         case "down":
-          window.scrollBy({ top: 0.8 * window.innerHeight, behavior: "smooth" });
+          // The panel you last looked at (a chat list, an inbox…), else the page.
+          scrollByGaze(zone.id === "up" ? -1 : 1);
           break;
         case "links":
+          window.Drishti?.moreMenu?.close();
           window.Drishti?.linkPickerInstance?.open(); // links by gaze: areas → numbered links
+          break;
+        case "more":
+          window.Drishti?.linkPickerInstance?.close();
+          window.Drishti?.moreMenu?.open();
           break;
         case "talk":
           sidebar.toggleAac(); // opens the phrase drawer; its Close tile brings these back
@@ -475,22 +502,10 @@
         }
         break;
       }
-      case "scroll-down": {
-        const delta = Math.round(0.8 * window.innerHeight);
-        if (document.scrollingElement) {
-          document.scrollingElement.scrollBy({ top: delta, behavior: "smooth" });
-        }
-        window.scrollBy({ top: delta, behavior: "smooth" });
+      case "scroll-down":
+      case "scroll-up":
+        scrollByGaze(cmd.action === "scroll-down" ? 1 : -1); // the panel you're looking at, else the page
         break;
-      }
-      case "scroll-up": {
-        const delta = Math.round(-0.8 * window.innerHeight);
-        if (document.scrollingElement) {
-          document.scrollingElement.scrollBy({ top: delta, behavior: "smooth" });
-        }
-        window.scrollBy({ top: delta, behavior: "smooth" });
-        break;
-      }
       case "scroll-top": {
         if (document.scrollingElement) {
           document.scrollingElement.scrollTo({ top: 0, behavior: "smooth" });
@@ -675,6 +690,7 @@
         break;
       }
       case "links-menu":
+        window.Drishti?.moreMenu?.close();
         window.Drishti?.linkPickerInstance?.open();
         break;
       case "card-close":
@@ -779,6 +795,12 @@
     }
 
     let sidebar, dwell;
+    // Dwell targets: the sidebar's buttons, plus the big tiles on Tara's start page.
+    // While paused (More → Pause) only the sidebar's Resume tile reacts.
+    const allZones = () => [
+      ...sidebar.getZones(),
+      ...(window.Drishti?.paused ? [] : window.Drishti?.startPage?.getZones() || []),
+    ];
     let noteDwell = () => {}; // set once gaze exists (click-based drift, HUD part 2)
     try {
       sidebar = new Sidebar(host);
@@ -787,6 +809,7 @@
         cooldownMs: settings.cooldownMs,
         onState: (info) => {
           sidebar.renderDwell(info);
+          window.Drishti?.startPage?.renderDwell(info);
           window.Drishti?.linkPickerInstance?.hover(info.zoneId); // highlight the link / area on the page
         },
         onFire: (() => {
@@ -794,8 +817,15 @@
           return (zone) => { noteDwell(zone); fire(zone); };
         })(),
       });
-      dwell.setZones(sidebar.getZones());
+      dwell.setZones(allZones());
       dwell.start();
+      // Every pointer point (mouse, gaze, head) goes through dwell.update: remember the
+      // last one that was on the page itself, for Up / Down (scrollByGaze).
+      const feed = dwell.update.bind(dwell);
+      dwell.update = (x, y, src) => {
+        if (x < window.innerWidth - SIDEBAR_SPACE) lastPagePoint = { x, y, t: Date.now() };
+        return feed(x, y, src);
+      };
     } catch (err) {
       console.error("[Drishti] sidebar construction failed:", err);
       return;
@@ -818,11 +848,46 @@
       const picker = new window.Drishti.LinkPicker({
         sidebar,
         toast: (m, ms) => sidebar.toast(m, ms),
-        onTiles: () => dwell.setZones(sidebar.getZones()),
+        onTiles: () => dwell.setZones(allZones()),
       });
       window.Drishti.linkPickerInstance = picker;
-      sidebar.onLinksClosedByAac(() => picker.close());
+      sidebar.onLinksClosedByAac(() => { picker.close(); window.Drishti.moreMenu?.close(); });
     }
+
+    // The More drawer: Back, Next tab, Close tab, Pause, Voice, Eye/Head, Exit full screen.
+    if (window.Drishti.MoreMenu) {
+      window.Drishti.moreMenu = new window.Drishti.MoreMenu({
+        sidebar,
+        onTiles: () => dwell.setZones(allZones()),
+        act: {
+          back: () => history.back(),
+          tab: (op) => send(MSG.TAB, { op }).then((r) => {
+            if (r && r.ok === false) sidebar.toast(op === "next" ? "No other tab open" : `Couldn't: ${r.error}`, 2500);
+          }).catch(() => {}),
+          toggleVoice: () => sidebar.toggleVoice(),
+          toggleMode: () => sidebar.toggleMode(),
+          exitFullscreen: () => document.exitFullscreen?.().catch(() => {}),
+        },
+      });
+    }
+
+    // Full screen (a YouTube video…) shows only the full-screen element, which hid the
+    // sidebar and trapped gaze users. Move the sidebar inside it, and back afterwards.
+    // A bare <video> / <iframe> can't hold it: then, for gaze users, leave full screen.
+    document.addEventListener("fullscreenchange", () => {
+      const fs = document.fullscreenElement;
+      const home = document.body || document.documentElement;
+      if (!fs) {
+        if (host.parentNode !== home) home.appendChild(host);
+      } else if (/^(VIDEO|IFRAME|IMG|CANVAS|OBJECT|EMBED)$/.test(fs.tagName)) {
+        if (window.__drishti?.gaze?.running) document.exitFullscreen?.().catch(() => {});
+        return;
+      } else {
+        fs.appendChild(host);
+        sidebar.toast("⛶ Full screen — More → Exit full screen to leave", 3500);
+      }
+      window.Drishti.moreMenu?.refresh();
+    });
 
     // Dwell time is user-adjustable (settings page or voice): every open tab follows
     // a change at once, without a reload.
@@ -850,6 +915,53 @@
     // hover → ring → fire flow is identical to the mouse.
     let smoothedX = null;
     let smoothedY = null;
+    // Eye gaze: the fixation filter (gaze-filter.js) holds the pointer still while the
+    // eyes rest and jumps at once when they move. Head mode keeps the Accela filter
+    // below (head tracking is far less noisy). steadySteps: the filtered pointer's
+    // frame-to-frame steps, for the HUD / log ("shake after filtering").
+    const fixFilter = window.Drishti?.gazeFilter ? new window.Drishti.gazeFilter.FixationFilter() : null;
+    const steadySteps = [];
+    let lastFilterMode = null;
+    const steadyPx = () => {
+      if (steadySteps.length < 8) return null;
+      const s = [...steadySteps].sort((a, b) => a - b);
+      return s[s.length >> 1];
+    };
+    // Glide: the eye-gaze pointer slides to each new spot (gaze-filter.js Glide) instead
+    // of jumping there. It runs on the screen refresh, and feeds the drawn pointer AND
+    // the dwell point, so what you see is what fills.
+    const glide = window.Drishti?.gazeFilter ? new window.Drishti.gazeFilter.Glide() : null;
+    let glideRaf = 0;
+    const glideTick = (now) => {
+      glideRaf = 0;
+      const p = glide.step(now);
+      if (!p) return;
+      drawPointer(p.x, p.y, "gaze");
+      if (p.moving) glideRaf = requestAnimationFrame(glideTick);
+    };
+    const startGlide = () => { if (!glideRaf) glideRaf = requestAnimationFrame(glideTick); };
+    const stopGlide = () => {
+      if (glideRaf) cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
+      glide?.reset();
+    };
+    // Draw the pointer and feed the dwell engine. When hovering a button, the DRAWN
+    // pointer is pulled 45% toward its centre; the dwell point stays where you look.
+    function drawPointer(px, py, mode) {
+      let cursorX = px;
+      let cursorY = py;
+      if (dwell.zoneId) {
+        const btnObj = sidebar.buttons.get(dwell.zoneId);
+        if (btnObj?.el) {
+          const r = btnObj.el.getBoundingClientRect();
+          cursorX = 0.55 * px + 0.45 * (r.left + r.width / 2);
+          cursorY = 0.55 * py + 0.45 * (r.top + r.height / 2);
+        }
+      }
+      sidebar.updateGazeCursor(cursorX, cursorY, true);
+      dwell.update(px, py, mode === "head" ? "head" : "gaze");
+      window.Drishti?.dictationInstance?.updatePointer(cursorX, cursorY);
+    }
     let gaze = null;
     let voice = null;
 
@@ -931,7 +1043,17 @@
             const curX = Math.max(0, Math.min(window.innerWidth, x));
             const curY = Math.max(0, Math.min(window.innerHeight, y));
 
-            if (smoothedX === null || smoothedY === null) {
+            if (mode !== lastFilterMode) { fixFilter?.reset(); steadySteps.length = 0; lastFilterMode = mode; }
+            if (fixFilter && mode !== "head") {
+              const prevX = smoothedX, prevY = smoothedY;
+              const out = fixFilter.push(curX, curY, performance.now());
+              smoothedX = out.x;
+              smoothedY = out.y;
+              if (prevX !== null) {
+                steadySteps.push(Math.hypot(smoothedX - prevX, smoothedY - prevY));
+                if (steadySteps.length > 45) steadySteps.shift();
+              }
+            } else if (smoothedX === null || smoothedY === null) {
               smoothedX = curX;
               smoothedY = curY;
             } else {
@@ -960,34 +1082,23 @@
               }
             }
 
-            // Natural Smooth Gaze Tracking:
-            // Cursor follows smoothed gaze position. When hovering, gently bias 45% toward button center.
-            let cursorX = smoothedX;
-            let cursorY = smoothedY;
-            if (dwell.zoneId) {
-              const btnObj = sidebar.buttons.get(dwell.zoneId);
-              if (btnObj?.el) {
-                const r = btnObj.el.getBoundingClientRect();
-                const centerX = r.left + r.width / 2;
-                const centerY = r.top + r.height / 2;
-                // Stronger magnetic pull (45%) locks the visual cursor onto the button center
-                cursorX = 0.55 * smoothedX + 0.45 * centerX;
-                cursorY = 0.55 * smoothedY + 0.45 * centerY;
-              }
+            if (glide && fixFilter && mode !== "head") {
+              glide.setTarget(smoothedX, smoothedY, performance.now()); // drawn by glideTick
+              startGlide();
+            } else {
+              drawPointer(smoothedX, smoothedY, mode);
             }
-            sidebar.updateGazeCursor(cursorX, cursorY, true);
-
-            dwell.update(smoothedX, smoothedY, mode === "head" ? "head" : "gaze");
-            window.Drishti?.dictationInstance?.updatePointer(cursorX, cursorY);
           } else {
             smoothedX = null;
             smoothedY = null;
+            stopGlide();
             sidebar.updateGazeCursor(0, 0, false);
           }
         },
         onCalibComplete: () => {
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         },
         onValidation: (rep, info) => {
           const cal = window.Drishti?.calibration;
@@ -1020,6 +1131,7 @@
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         },
         onRestored: () => {
           // Quick check after reusing a saved calibration: is the user still sitting
@@ -1028,6 +1140,9 @@
         },
         onQuality: (raw) => {
           if (!assessQuality) return;
+          if (fixFilter && raw.mode !== "head") {
+            raw = { ...raw, steadyPx: steadyPx(), fixRadiusPx: fixFilter.radius, noiseSigmaPx: fixFilter.noise };
+          }
           const q = assessQuality(raw);
           hud?.update(q, raw);
           // HUD part 2: what has been MEASURED for this setup (never a live accuracy claim).
@@ -1097,6 +1212,7 @@
           sidebar.updateGazeCursor(0, 0, false);
           smoothedX = null;
           smoothedY = null;
+          stopGlide();
         }
         // A tab hidden mid-calibration ends it; that is a pause, not "turn Gaze off".
         if (persist && (on || document.visibilityState === "visible")) {
@@ -1198,6 +1314,11 @@
       console.warn("[Drishti] GazeController missing — mouse only (check manifest)");
       window.__drishti = { host, settings, sidebar, dwell, MSG };
     }
+    // For Tara's start page: its tiles join the dwell zones whenever they are (re)drawn,
+    // and its Calibrate tile runs the same command as voice "calibrate".
+    window.__drishti.refreshZones = () => dwell.setZones(allZones());
+    window.__drishti.runCommand = (cmd) => handleVoiceCommand(cmd, sidebar);
+    window.__drishti.refreshZones();
 
     // Voice Engine (Multimodal Voice & Command Navigation)
     const { VoiceEngine } = window.Drishti || {};
@@ -1321,7 +1442,7 @@
 
       // Sync dwell zones whenever AAC drawer opens or closes
       sidebar.onAacToggle((isOpen) => {
-        dwell.setZones(sidebar.getZones());
+        dwell.setZones(allZones());
         if (isOpen) {
           sidebar.toast("🗣️ Quick Talk Menu: Gaze at any phrase to speak aloud", 3000);
         }

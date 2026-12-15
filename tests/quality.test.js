@@ -156,7 +156,7 @@ test("CSV row logs where each frame's time goes (camera fps, loop rate, model co
   assert.equal(blank[CSV_COLUMNS.indexOf("mesh_ms")], "", "not measured → empty, never 0");
 });
 
-test("tracking log: smoothing level and ridge λ at the end", () => {
+test("tracking log: smoothing level and ridge λ come after the older columns (old logs still parse)", () => {
   const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
   const at = CSV_COLUMNS.indexOf("smoothing");
   assert.deepEqual(CSV_COLUMNS.slice(at, at + 2), ["smoothing", "ridge_lambda"]);
@@ -176,4 +176,14 @@ test("tracking log: the machine behind the figures at the end (GPU, CPU cores, b
   assert.ok(row.endsWith(`,"${gpu}",8,1`), "a GPU name with commas is quoted, not split");
   assert.ok(csvRow({ mode: "head", onBattery: false }, null).endsWith(",,,0"));
   assert.ok(csvRow({ mode: "head" }, null).endsWith(",,,"), "unknown → empty");
+});
+
+test("tracking log: steady pointer columns (shake after the fixation filter)", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  const at = CSV_COLUMNS.indexOf("steady_px");
+  assert.deepEqual(CSV_COLUMNS.slice(at, at + 3), ["steady_px", "fix_radius_px", "noise_sigma_px"]);
+  const cells = csvRow({ mode: "gaze", precisionPx: 78.4, steadyPx: 3.46, fixRadiusPx: 141.2, noiseSigmaPx: 50.43 }, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.deepEqual(cells.slice(at, at + 3), ["3.5", "141", "50.4"]);
+  assert.deepEqual(csvRow({ mode: "head" }, null).split(",").slice(at, at + 3), ["", "", ""], "head mode: blank");
 });
