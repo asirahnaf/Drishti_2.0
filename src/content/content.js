@@ -667,8 +667,15 @@
           sidebar.toast("Turn on Gaze first — the tracking panel shows camera quality", 3500);
           break;
         }
-        hud.setPinned(cmd.op === "show");
-        sidebar.toast(cmd.op === "show" ? "📷 Tracking panel pinned (Alt+H to hide)" : "Tracking panel unpinned", 2500);
+        // "show" pins the full card; "hide" keeps it closed, even the automatic one-line
+        // note, until "show tracking" (saved, so every tab follows).
+        const show = cmd.op === "show";
+        if (show) hud.setPinned(true);
+        else hud.setHidden(true);
+        send(MSG.SET_SETTINGS, { patch: { hudHidden: !show } }).catch(() => {});
+        sidebar.toast(show
+          ? "📷 Tracking panel open (Alt+H or \"hide tracking\" to close)"
+          : "Tracking panel hidden — only the small dot stays. Say \"show tracking\" to bring it back", 3500);
         break;
       }
       case "recenter":
@@ -885,6 +892,7 @@
     ext.storage?.onChanged?.addListener((changes, area) => {
       const next = area === "local" ? changes["drishti:settings"]?.newValue : null;
       if (next && next.dwellMs !== undefined && next.dwellMs !== dwell.dwellMs) dwell.setDwellMs(next.dwellMs);
+      if (next && typeof next.hudHidden === "boolean" && hud && next.hudHidden !== hud.hidden && !(hud.pinned && !next.hudHidden)) hud.setHidden(next.hudHidden);
     });
 
     let lastMouseMoveTime = 0;
@@ -959,6 +967,7 @@
     const { TrackingHud, assessQuality } = window.Drishti || {};
     const hud = TrackingHud ? new TrackingHud() : null;
     window.Drishti.hudInstance = hud;
+    if (hud && settings.hudHidden) hud.setHidden(true);
     // Tracking log for the measurement phase: last ~30 min at 5 Hz, in memory only,
     // downloaded as CSV only when the user says "save tracking log".
     const LOG_MAX_ROWS = 9000;
@@ -1368,7 +1377,13 @@
 
       // Alt+H: pin / unpin the tracking-quality panel
       onShortcut("H", () => {
-        handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
+        // Alt+H only opens / closes the full card; it doesn't switch the automatic note off
+        // (that's "hide tracking").
+        const h = window.Drishti?.hudInstance;
+        if (h?.pinned) {
+          h.setPinned(false);
+          sidebar.toast("Tracking panel closed", 2000);
+        } else handleVoiceCommand({ action: "hud", op: "show" }, sidebar);
       });
 
       // Alt+C: re-center pointer / head pose

@@ -202,8 +202,10 @@ flowchart TD
 - In Head Motion Mode, automatically re-anchors neutral head yaw and pitch without requiring a recalibration.
 
 ### 11. Tracking-Quality HUD ([`hud.js`](src/content/hud.js), [`quality.js`](src/content/quality.js))
-- Live card showing head pose, distance (iris-based), sampling rate, light and **Smoothness**, plus the last *measured* error (never a live accuracy claim).
-- **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. Above 70 px the HUD shows *"Pointer is noisy"*. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
+- **Small by default:** a coloured dot in the bottom-left corner (● Good / ▲ Fair / ■ Poor). When a problem lasts 1.5 s, a **one-line note** slides in with what's wrong and what to do (*"Too dark — add light in front of you"*), and it leaves after 3 s of good tracking.
+- **Full card** only when you ask: **Alt + H**, voice *"show tracking"*, or the note's **Details** button. It shows head pose, distance (iris-based), sampling rate, light and **Smoothness**, plus the last *measured* error (never a live accuracy claim).
+- **Off:** voice *"hide tracking"* keeps even the note closed (only the dot stays), in every tab, until *"show tracking"*. Alt + H only opens and closes the full card.
+- **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. In **head mode** the warning *"Pointer is noisy"* appears above 70 px. In **eye mode** it's graded on the pointer you actually see, **after** the steady-pointer filter (warning above 15 px, poor above 35 px; normally ≈ 4 px): the raw webcam eye signal is nearly always above 70 px, so grading the raw figure used to keep the card open all the time after calibration. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
 
 ---
@@ -231,7 +233,7 @@ The browser's own new-tab page can't run extensions, so a gaze-only user who ope
 | `Alt + L` | Toggle Vimium-style Numbered Link Hints overlay |
 | `Alt + A` | Toggle AAC Quick Talk Speech Drawer |
 | `Alt + D` | Toggle Voice Dictation on currently focused text field |
-| `Alt + H` | Show / hide the tracking-quality HUD |
+| `Alt + H` | Open / close the full tracking-quality card |
 | `Alt + S` | Share the page link (share window, else copy to clipboard) |
 
 Shortcuts use the physical key, so they work on any keyboard layout (including Bengali). They need Alt alone: Ctrl+Alt (AltGr, used to type letters on many European layouts), Shift and the Windows key don't trigger them, and holding a shortcut down doesn't repeat it. The list lives in [`shortcuts.js`](src/content/shortcuts.js); a test fails if this table and the code ever disagree.
