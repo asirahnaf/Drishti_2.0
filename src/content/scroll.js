@@ -8,6 +8,11 @@
 //   2. else the window, if it can still move that way,
 //   3. else the biggest visible panel that can move that way.
 //
+// Step size: one press moves 80% of the box. Reversing (Down, then Up) HALVES the
+// step, and it stays that small until a 5 s pause, so a target that one full step
+// jumps over can always be brought into view: with fixed steps a box could swap
+// between "just above the screen" and "just below" forever (study dry run, 16 Dec).
+//
 // The choosing logic is pure (unit-tested in tests/scroll.test.js).
 
 (() => {
@@ -41,7 +46,22 @@
     return best ? best.el : null;
   }
 
-  const api = { canScroll, findScroller, biggest };
+  const STEP = { full: 0.8, min: 0.1, resetMs: 5000 };
+
+  /**
+   * The fraction of the box the next press moves. prev: the last press
+   * { dir, frac, at, target } or null. Reversing halves it (not below STEP.min);
+   * the same direction keeps it; a pause or another scroller starts at STEP.full.
+   */
+  function nextStep(prev, dir, now, target) {
+    let frac = STEP.full;
+    if (prev && prev.target === target && now - prev.at <= STEP.resetMs) {
+      frac = dir !== prev.dir ? Math.max(STEP.min, prev.frac / 2) : prev.frac;
+    }
+    return { dir, frac, at: now, target };
+  }
+
+  const api = { canScroll, findScroller, biggest, nextStep, STEP };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -81,11 +101,13 @@
     return biggest(cands) || window;
   }
 
-  /** Scroll one "page" (80% of the box) up (-1) or down (+1). */
+  /** Scroll one step up (-1) or down (+1): 80% of the box, halved on each reversal. */
+  let lastStep = null;
   function scrollPage(dir, point) {
     const t = scrollTarget(dir, point);
     const h = t === window ? window.innerHeight : t.clientHeight;
-    t.scrollBy({ top: dir * Math.round(0.8 * h), behavior: "smooth" });
+    lastStep = nextStep(lastStep, dir, performance.now(), t);
+    t.scrollBy({ top: dir * Math.round(lastStep.frac * h), behavior: "smooth" });
     return t;
   }
 
