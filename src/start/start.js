@@ -15,6 +15,16 @@
   const HINT_KEY = "drishti:startHintDone"; // first-time hint hidden after the first gaze open
   const MAX_SITES = 6;
 
+  // The big tiles sit right in the path the eyes take to the sidebar, and a new tab
+  // opens with the eyes in the middle of the screen. So they are deliberately slower
+  // than the sidebar (testers found they fired before they could look away):
+  const TILE_DWELL = {
+    graceMs: 1500, //    after the page appears, the tiles don't react at all
+    dwellScale: 2, //    twice the user's dwell time…
+    maxDwellMs: 3000, // …but never more than 3 s
+    startDelayMs: 350, // the ring starts only after the pointer has rested this long
+  };
+
   const DEFAULT_SITES = [
     { name: "YouTube", url: "https://www.youtube.com/" },
     { name: "Google", url: "https://www.google.com/" },
@@ -88,7 +98,7 @@
     ];
   }
 
-  const api = { SITES_KEY, HINT_KEY, MAX_SITES, DEFAULT_SITES, TIPS, greeting, cleanUrl, siteName, normalizeSites, tileList };
+  const api = { SITES_KEY, HINT_KEY, MAX_SITES, TILE_DWELL, DEFAULT_SITES, TIPS, greeting, cleanUrl, siteName, normalizeSites, tileList };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
   window.Drishti = window.Drishti || {};
@@ -191,11 +201,28 @@
     window.__drishti?.refreshZones?.();
   }
 
-  /** Zones for the dwell engine (same shape as the sidebar's). */
+  // Grace period: no tile reacts until TILE_DWELL.graceMs after the page appears
+  // (opened, or switched back to). Then the tiles join the dwell zones.
+  let readyAt = 0;
+  let readyTimer = 0;
+  function startGrace() {
+    readyAt = performance.now() + TILE_DWELL.graceMs;
+    clearTimeout(readyTimer);
+    window.__drishti?.refreshZones?.(); // drop the tiles now…
+    readyTimer = setTimeout(() => window.__drishti?.refreshZones?.(), TILE_DWELL.graceMs + 20); // …and add them back
+  }
+  startGrace();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") startGrace(); });
+
+  /** Zones for the dwell engine (same shape as the sidebar's, but slower: TILE_DWELL). */
   function getZones() {
+    if (performance.now() < readyAt) return [];
     return tiles.filter((t) => tileEls.has(t.id)).map((t) => ({
       id: t.id,
       action: t.id,
+      dwellScale: TILE_DWELL.dwellScale,
+      maxDwellMs: TILE_DWELL.maxDwellMs,
+      startDelayMs: TILE_DWELL.startDelayMs,
       getRect: () => tileEls.get(t.id)?.el.getBoundingClientRect() || null,
     }));
   }

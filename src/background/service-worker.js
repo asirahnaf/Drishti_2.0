@@ -67,7 +67,7 @@ async function tabCommand({ op, index, url, query }, senderTab) {
 
 // Defaults locked from the plan (§10 open questions): dwell 750ms, cooldown 400ms.
 const DEFAULT_SETTINGS = {
-  dwellMs: 750,
+  dwellMs: 1000, // see DWELL_RANGE in dwell.js (was 750; dwellDefaultPatch moves old defaults once)
   cooldownMs: 400,
   sidebarEnabled: true,
   gazeEnabled: false, // mouse-driven until Step 3 wires WebGazer

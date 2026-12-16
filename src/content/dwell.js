@@ -1,6 +1,6 @@
 // Drishti 2.0 — Dwell state machine (plan §4)
 //
-//   IDLE ──point enters zone──▶ HOVER ──dwell 750ms──▶ CONFIRM(fill ring) ──▶ FIRE
+//   IDLE ──point enters zone──▶ HOVER ──dwell 1 s──▶ CONFIRM(fill ring) ──▶ FIRE
 //     ▲                           │                                            │
 //     └────────point leaves───────┘◀──────────── cooldown 400ms ──────────────┘
 //
@@ -21,8 +21,32 @@
   const STATE = { IDLE: "IDLE", HOVER: "HOVER", COOLDOWN: "COOLDOWN" };
 
   // User-adjustable dwell time (Tara settings page, or voice "dwell slower/faster").
-  // Default 750 ms; the range covers fast experienced users up to tremor / shaky pointers.
-  const DWELL_RANGE = { min: 500, max: 2000, def: 750, voiceStep: 250 };
+  // Default 1 s (was 0.75 s: testers found things fired too fast); the range covers fast
+  // experienced users up to tremor / shaky pointers.
+  const DWELL_RANGE = { min: 500, max: 2000, def: 1000, voiceStep: 250 };
+  const OLD_DEFAULT_MS = 750;
+
+  /**
+   * One-time move to the new 1 s default for people who never chose a dwell time
+   * (their saved 750 is just the old default). Returns a settings patch, or null.
+   * dwellChosen is set whenever the user changes it (settings slider or voice).
+   */
+  function dwellDefaultPatch(s) {
+    if (!s || s.dwellDefault === DWELL_RANGE.def) return null;
+    const patch = { dwellDefault: DWELL_RANGE.def };
+    if (!s.dwellChosen && (s.dwellMs === undefined || Number(s.dwellMs) === OLD_DEFAULT_MS)) patch.dwellMs = DWELL_RANGE.def;
+    return patch;
+  }
+
+  /**
+   * How long a zone takes to fire. A zone can ask to be slower than the sidebar:
+   * dwellScale (e.g. 2 = twice the user's dwell time, at most maxMs).
+   */
+  function zoneDwellMs(zone, dwellMs) {
+    const scale = Number(zone?.dwellScale);
+    if (!(scale > 0) || scale === 1) return dwellMs;
+    return Math.min(zone.maxDwellMs || 3000, Math.round(dwellMs * scale));
+  }
 
   /** A dwell time in ms, clamped to DWELL_RANGE and rounded to 10 ms; junk → the default. */
   function clampDwellMs(v) {
@@ -67,7 +91,7 @@
      * @param {(info:object)=>void} opts.onState  called every tick with {state, zoneId, progress}
      * @param {(zone:object)=>void} opts.onFire   called once when a zone fires
      */
-    constructor({ dwellMs = 750, cooldownMs = 400, onState, onFire }) {
+    constructor({ dwellMs = DWELL_RANGE.def, cooldownMs = 400, onState, onFire }) {
       this.dwellMs = clampDwellMs(dwellMs);
       this.cooldownMs = cooldownMs;
       this.onState = onState || (() => {});
@@ -195,11 +219,17 @@
           this.zoneId = zone.id;
           this.state = STATE.HOVER;
           this.progress = 0;
+          this.zoneSince = now;
         }
 
         // Accumulate progress, but not while another button is challenging the lock
         // (the user has probably moved on; don't let the old button fire meanwhile).
-        if (!this._challenger) this.progress = Math.min(1, this.progress + dt / this.dwellMs);
+        // A zone with startDelayMs only starts filling once the pointer has RESTED on it
+        // that long, so sweeping across big tiles on the way somewhere doesn't count.
+        const resting = now - (this.zoneSince ?? now) >= (zone.startDelayMs || 0);
+        if (!this._challenger && resting) {
+          this.progress = Math.min(1, this.progress + dt / zoneDwellMs(zone, this.dwellMs));
+        }
 
         if (this.progress >= 1) {
           // FIRE
@@ -240,6 +270,7 @@
   NS.DWELL_STATE = STATE;
   NS.DWELL_RANGE = DWELL_RANGE;
   NS.clampDwellMs = clampDwellMs;
+  NS.dwellDefaultPatch = dwellDefaultPatch;
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine, DWELL_RANGE, clampDwellMs };
+  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine, DWELL_RANGE, clampDwellMs, dwellDefaultPatch, zoneDwellMs };
 })();

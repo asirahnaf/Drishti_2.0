@@ -682,7 +682,7 @@
         if (!d || !R) break;
         const before = d.dwellMs;
         const after = d.setDwellMs(before + (cmd.op === "slower" ? R.voiceStep : -R.voiceStep));
-        send(MSG.SET_SETTINGS, { patch: { dwellMs: after } }).catch(() => {});
+        send(MSG.SET_SETTINGS, { patch: { dwellMs: after, dwellChosen: true } }).catch(() => {});
         const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
         sidebar.toast(after !== before
           ? `⏱️ Dwell time: ${secs(after)}`
@@ -756,12 +756,18 @@
   async function init() {
     const host = mountHost();
 
-    let settings = { dwellMs: 750, cooldownMs: 400 };
+    let settings = { dwellMs: window.Drishti?.DWELL_RANGE?.def || 1000, cooldownMs: 400 };
     const browserName = window.Drishti?.platform?.name || "unknown";
     try {
       const pong = await send(MSG.PING);
       const res = await send(MSG.GET_SETTINGS);
       settings = res?.settings || settings;
+      // New 1 s default dwell: move people who never chose a dwell time, once.
+      const patch = window.Drishti?.dwellDefaultPatch?.(settings);
+      if (patch) {
+        settings = { ...settings, ...patch };
+        send(MSG.SET_SETTINGS, { patch }).catch(() => {});
+      }
       console.log(`[Drishti] content script ready (browser: ${browserName}):`, {
         pong,
         settings,
@@ -847,6 +853,7 @@
           tab: (op) => send(MSG.TAB, { op }).then((r) => {
             if (r && r.ok === false) sidebar.toast(op === "next" ? "No other tab open" : `Couldn't: ${r.error}`, 2500);
           }).catch(() => {}),
+          caregiver: () => sendToCaregiver(sidebar),
           toggleVoice: () => sidebar.toggleVoice(),
           toggleMode: () => sidebar.toggleMode(),
           exitFullscreen: () => document.exitFullscreen?.().catch(() => {}),
