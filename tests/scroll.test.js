@@ -48,3 +48,44 @@ test("fallback: the biggest visible panel that can still move", () => {
   assert.equal(biggest([{ el: "a", area: 0, able: true }]), null, "off-screen panels don't count");
   assert.equal(biggest([]), null);
 });
+
+// --- Step size: reversing halves it, so no target can be jumped over forever ------
+const { nextStep, STEP } = require("../src/content/scroll.js");
+
+test("a press moves 80%; reversing halves the step; same direction keeps it", () => {
+  const W = {};
+  let s = nextStep(null, 1, 0, W);
+  assert.equal(s.frac, 0.8);
+  s = nextStep(s, 1, 1000, W);
+  assert.equal(s.frac, 0.8, "down, down: full steps");
+  s = nextStep(s, -1, 2000, W);
+  assert.equal(s.frac, 0.4, "overshot, up: half");
+  s = nextStep(s, -1, 3000, W);
+  assert.equal(s.frac, 0.4, "up again: stays half");
+  s = nextStep(s, 1, 4000, W);
+  assert.equal(s.frac, 0.2);
+  for (let i = 0; i < 6; i++) s = nextStep(s, i % 2 ? 1 : -1, 5000 + i * 500, W);
+  assert.equal(s.frac, STEP.min, "never below 10%");
+});
+
+test("after a 5 s pause, or on another panel, the step is full again", () => {
+  const W = {}, P = {};
+  const half = nextStep(nextStep(null, 1, 0, W), -1, 1000, W);
+  assert.equal(nextStep(half, -1, 1000 + STEP.resetMs + 1, W).frac, 0.8);
+  assert.equal(nextStep(half, 1, 1500, P).frac, 0.8);
+});
+
+test("the study's trap is escaped: a target one full step jumps over comes into view", () => {
+  // Window 928 px, 132 px bar on top, 120 px box: fully visible only for box top in
+  // [132, 808]. Fixed 742 px steps swapped the box top between 130 and 872 forever.
+  const h = 928, visible = (top) => top >= 132 && top + 120 <= h;
+  let top = 872, s = null, t = 0, presses = 0;
+  while (!visible(top) && presses < 10) {
+    const dir = top > 808 ? 1 : -1; // box below the screen → Down, above → Up
+    s = nextStep(s, dir, (t += 1500), "win");
+    top -= dir * Math.round(s.frac * h);
+    presses++;
+  }
+  assert.ok(visible(top), `box top ${top} after ${presses} presses`);
+  assert.ok(presses <= 3, `took ${presses} presses`);
+});
