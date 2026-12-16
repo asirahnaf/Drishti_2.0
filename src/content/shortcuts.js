@@ -24,7 +24,7 @@
     { key: "L", desc: "Toggle Vimium-style Numbered Link Hints overlay" },
     { key: "A", desc: "Toggle AAC Quick Talk Speech Drawer" },
     { key: "D", desc: "Toggle Voice Dictation on currently focused text field" },
-    { key: "H", desc: "Show / hide the tracking-quality HUD" },
+    { key: "H", desc: "Open / close the full tracking-quality card" },
     { key: "S", desc: "Share the page link (share window, else copy)" },
   ];
   const KEYS = new Set(SHORTCUTS.map((s) => s.key));

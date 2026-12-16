@@ -39,8 +39,8 @@
 
   <h2>Dwell time</h2>
   <p>How long the pointer (eyes, head or mouse) must rest on a big button before it fires.</p>
-  <label for="dwell">Dwell time: <span id="dwellValue" class="dwell-value">0.75 s</span></label>
-  <input id="dwell" type="range" min="500" max="2000" step="50" value="750" aria-describedby="dwellHint" />
+  <label for="dwell">Dwell time: <span id="dwellValue" class="dwell-value">1.0 s</span></label>
+  <input id="dwell" type="range" min="500" max="2000" step="50" value="1000" aria-describedby="dwellHint" />
   <div class="scale" aria-hidden="true"><span>0.5 s · faster</span><span>2.0 s · safer</span></div>
   <div id="dwellHint" class="hint">Shorter is quicker but fires by accident more easily. Longer is safer for tremor or a shaky pointer. Saved at once and used in every open tab. By voice: <code>dwell slower</code> / <code>dwell faster</code>.</div>
   <div id="dwellStatus" class="hint" role="status" aria-live="polite"></div>

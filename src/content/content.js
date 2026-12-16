@@ -667,8 +667,15 @@
           sidebar.toast("Turn on Gaze first — the tracking panel shows camera quality", 3500);
           break;
         }
-        hud.setPinned(cmd.op === "show");
-        sidebar.toast(cmd.op === "show" ? "📷 Tracking panel pinned (Alt+H to hide)" : "Tracking panel unpinned", 2500);
+        // "show" pins the full card; "hide" keeps it closed, even the automatic one-line
+        // note, until "show tracking" (saved, so every tab follows).
+        const show = cmd.op === "show";
+        if (show) hud.setPinned(true);
+        else hud.setHidden(true);
+        send(MSG.SET_SETTINGS, { patch: { hudHidden: !show } }).catch(() => {});
+        sidebar.toast(show
+          ? "📷 Tracking panel open (Alt+H or \"hide tracking\" to close)"
+          : "Tracking panel hidden — only the small dot stays. Say \"show tracking\" to bring it back", 3500);
         break;
       }
       case "recenter":
@@ -682,7 +689,7 @@
         if (!d || !R) break;
         const before = d.dwellMs;
         const after = d.setDwellMs(before + (cmd.op === "slower" ? R.voiceStep : -R.voiceStep));
-        send(MSG.SET_SETTINGS, { patch: { dwellMs: after } }).catch(() => {});
+        send(MSG.SET_SETTINGS, { patch: { dwellMs: after, dwellChosen: true } }).catch(() => {});
         const secs = (ms) => `${(ms / 1000).toFixed(2).replace(/0$/, "")} s`;
         sidebar.toast(after !== before
           ? `⏱️ Dwell time: ${secs(after)}`
@@ -756,12 +763,18 @@
   async function init() {
     const host = mountHost();
 
-    let settings = { dwellMs: 750, cooldownMs: 400 };
+    let settings = { dwellMs: window.Drishti?.DWELL_RANGE?.def || 1000, cooldownMs: 400 };
     const browserName = window.Drishti?.platform?.name || "unknown";
     try {
       const pong = await send(MSG.PING);
       const res = await send(MSG.GET_SETTINGS);
       settings = res?.settings || settings;
+      // New 1 s default dwell: move people who never chose a dwell time, once.
+      const patch = window.Drishti?.dwellDefaultPatch?.(settings);
+      if (patch) {
+        settings = { ...settings, ...patch };
+        send(MSG.SET_SETTINGS, { patch }).catch(() => {});
+      }
       console.log(`[Drishti] content script ready (browser: ${browserName}):`, {
         pong,
         settings,
@@ -847,6 +860,7 @@
           tab: (op) => send(MSG.TAB, { op }).then((r) => {
             if (r && r.ok === false) sidebar.toast(op === "next" ? "No other tab open" : `Couldn't: ${r.error}`, 2500);
           }).catch(() => {}),
+          caregiver: () => sendToCaregiver(sidebar),
           toggleVoice: () => sidebar.toggleVoice(),
           toggleMode: () => sidebar.toggleMode(),
           exitFullscreen: () => document.exitFullscreen?.().catch(() => {}),
@@ -878,6 +892,7 @@
     ext.storage?.onChanged?.addListener((changes, area) => {
       const next = area === "local" ? changes["drishti:settings"]?.newValue : null;
       if (next && next.dwellMs !== undefined && next.dwellMs !== dwell.dwellMs) dwell.setDwellMs(next.dwellMs);
+      if (next && typeof next.hudHidden === "boolean" && hud && next.hudHidden !== hud.hidden && !(hud.pinned && !next.hudHidden)) hud.setHidden(next.hudHidden);
     });
 
     let lastMouseMoveTime = 0;
@@ -952,6 +967,7 @@
     const { TrackingHud, assessQuality } = window.Drishti || {};
     const hud = TrackingHud ? new TrackingHud() : null;
     window.Drishti.hudInstance = hud;
+    if (hud && settings.hudHidden) hud.setHidden(true);
     // Tracking log for the measurement phase: last ~30 min at 5 Hz, in memory only,
     // downloaded as CSV only when the user says "save tracking log".
     const LOG_MAX_ROWS = 9000;
@@ -1361,7 +1377,13 @@
 
       // Alt+H: pin / unpin the tracking-quality panel
       onShortcut("H", () => {
-        handleVoiceCommand({ action: "hud", op: window.Drishti?.hudInstance?.pinned ? "hide" : "show" }, sidebar);
+        // Alt+H only opens / closes the full card; it doesn't switch the automatic note off
+        // (that's "hide tracking").
+        const h = window.Drishti?.hudInstance;
+        if (h?.pinned) {
+          h.setPinned(false);
+          sidebar.toast("Tracking panel closed", 2000);
+        } else handleVoiceCommand({ action: "hud", op: "show" }, sidebar);
       });
 
       // Alt+C: re-center pointer / head pose

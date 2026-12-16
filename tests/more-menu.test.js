@@ -8,8 +8,8 @@ const { menuTiles } = require("../src/content/more-menu.js");
 
 const ids = (s) => menuTiles(s).map((t) => t.id);
 
-test("the drawer: Back, Next tab, Close tab, Pause, Voice, mode, Close", () => {
-  assert.deepEqual(ids({}), ["mnu-back", "mnu-next-tab", "mnu-close-tab", "mnu-pause", "mnu-voice", "mnu-mode", "mnu-close"]);
+test("the drawer: Back, Next tab, Close tab, Caregiver, Pause, Voice, mode, Close", () => {
+  assert.deepEqual(ids({}), ["mnu-back", "mnu-next-tab", "mnu-close-tab", "mnu-caregiver", "mnu-pause", "mnu-voice", "mnu-mode", "mnu-close"]);
 });
 
 test("Exit full screen comes first, and only while something is full screen", () => {

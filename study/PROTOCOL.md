@@ -69,7 +69,8 @@ Questionnaires tab → Participant ID → "Background" → fill in → **Save**.
 
 ### 3. Gaze condition (12 min)
 1. Tracking on, mode **Eye Gaze** (Alt+M switches mode). Show the HUD (Alt+H) and check distance and
-   light are green.
+   light are green, then press Alt+H again to close it (it stays open until closed and would cover
+   the bottom-left of the task page; a one-line note appears by itself if tracking goes wrong).
 2. Say "calibrate" and do the full calibration.
 3. Say "check accuracy" once (the measured check that goes into the report).
 4. Experimenter's hand **off the mouse**, and the mouse moved off to the side, so it can't move the pointer.

@@ -67,7 +67,7 @@ async function tabCommand({ op, index, url, query }, senderTab) {
 
 // Defaults locked from the plan (§10 open questions): dwell 750ms, cooldown 400ms.
 const DEFAULT_SETTINGS = {
-  dwellMs: 750,
+  dwellMs: 1000, // see DWELL_RANGE in dwell.js (was 750; dwellDefaultPatch moves old defaults once)
   cooldownMs: 400,
   sidebarEnabled: true,
   gazeEnabled: false, // mouse-driven until Step 3 wires WebGazer
@@ -77,6 +77,7 @@ const DEFAULT_SETTINGS = {
   headSensitivity: "normal", // Head Motion: very-low / low / normal / high / very-high (settings page or voice)
   caregiverName: "", // "send to caregiver" (set on the options page)
   caregiverPhone: "", // international digits only, e.g. 8801712345678; "" = pick a contact
+  hudHidden: false, // "hide tracking": the tracking panel never opens on its own (dot only)
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)
 };
 

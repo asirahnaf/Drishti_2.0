@@ -1,6 +1,6 @@
 // Tara — the sidebar's "More" drawer: things a gaze-only user had no way to do.
 //
-// Back, Next tab, Close tab, Pause, Voice on/off, Eye/Head mode, and Exit full screen
+// Back, Next tab, Close tab, Send to caregiver, Pause, Voice on/off, Eye/Head mode, and Exit full screen
 // (only while a video or page is full screen). Tiles use the "mnu-" id prefix and the
 // same sidebar drawer slot as Links, so only one drawer is open at a time.
 //
@@ -21,6 +21,7 @@
       { id: "mnu-back", glyph: "←", label: "Back", hint: "Go back to the previous page" },
       { id: "mnu-next-tab", glyph: "⇥", label: "Next tab" },
       { id: "mnu-close-tab", glyph: "✕", label: "Close tab", hint: "Close this tab" },
+      { id: "mnu-caregiver", glyph: "📤", label: "Caregiver", hint: "Send this page to your caregiver on WhatsApp" },
       { id: "mnu-pause", glyph: "⏸", label: "Pause", hint: "Rest your eyes: only Resume works until you look at it" },
       { id: "mnu-voice", glyph: "🎙", label: voiceOn ? "Voice off" : "Voice on" },
       { id: "mnu-mode", glyph: mode === "head" ? "👁" : "👤", label: mode === "head" ? "Eye mode" : "Head mode" },
@@ -39,7 +40,7 @@
      * @param {object} o
      * @param {object} o.sidebar   the Sidebar (drawer slot, toast, voice / mode state)
      * @param {Function} o.onTiles called after the tiles change (refresh dwell zones)
-     * @param {object} o.act       { back, tab(op), toggleVoice, toggleMode, exitFullscreen }
+     * @param {object} o.act       { back, tab(op), caregiver, toggleVoice, toggleMode, exitFullscreen }
      */
     constructor({ sidebar, onTiles, act }) {
       this.sidebar = sidebar;
@@ -106,6 +107,7 @@
         case "mnu-back": this.close(); return a.back();
         case "mnu-next-tab": this.close(); return a.tab("next");
         case "mnu-close-tab": this.close(); return a.tab("close");
+        case "mnu-caregiver": this.close(); return a.caregiver();
         case "mnu-exit-fs": this.close(); return a.exitFullscreen();
         case "mnu-voice": a.toggleVoice(); return setTimeout(() => this.refresh(), 600);
         case "mnu-mode": a.toggleMode(); return this.refresh();
