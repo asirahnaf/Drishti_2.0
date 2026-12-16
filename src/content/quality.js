@@ -17,6 +17,11 @@
 //   precisionPx typical sample-to-sample distance of the raw pointer, CSS px: 1.2 × the
 //               median step, which equals the RMS step for pure tracker noise but is not
 //               pushed up by occasional small eye movements (null if too few samples)
+//   steadyPx    eye mode: the same step measure AFTER the fixation filter (gaze-filter.js),
+//               i.e. how much the pointer the user sees actually shakes. When present it
+//               is what "pointer is noisy" is graded on: raw webcam eye signals are nearly
+//               always > 70 px, but the filter takes that down to a few px, so grading the
+//               raw figure kept the warning card open all the time after calibration.
 //   baseline    { yaw, pitch, roll, scale } captured during calibration, or null
 //   hz          tracker sampling rate (updates per second), null until measured
 //   eyeClosedMs [a, b] how long each eye has been continuously closed (0 = open)
@@ -40,6 +45,7 @@
     lumaDark: { fair: 80, poor: 50 },
     lumaBright: { fair: 225, poor: 245 },
     precision: { fair: 70, poor: 140 },   // px, typical step of the raw (unsmoothed) pointer
+    steady: { fair: 15, poor: 35 },       // px, typical step of the FILTERED eye pointer (good ≈ 4)
     noisyLuma: 110,                       // below this, light is the first advice for a noisy pointer
     noisyFarCm: 65,                       // beyond this, sitting closer is the first advice
     hz: { fair: 15, poor: 8 },            // tracker updates per second (webcams give ~30)
@@ -118,13 +124,16 @@
       else if (a >= T.oneEyeMs || b >= T.oneEyeMs) add("one-eye", "fair", "One eye isn't visible — check glasses glare or hair");
     }
 
-    if (Number.isFinite(m.precisionPx)) {
+    const steadyOnly = Number.isFinite(m.steadyPx);
+    const shake = steadyOnly ? m.steadyPx : m.precisionPx;
+    const shakeT = steadyOnly ? T.steady : T.precision;
+    if (Number.isFinite(shake)) {
       // Pointer noise comes from the tracker (few iris pixels per screen pixel), not from
       // the user's head, so the advice is about light and distance, never "keep still".
       const dim = Number.isFinite(m.luma) && m.luma < T.noisyLuma;
       const far = Number.isFinite(m.distanceCm) && m.distanceCm > T.noisyFarCm;
       const tip = dim ? "add light on your face" : far ? "sit a little closer" : "more light or sitting closer usually helps";
-      add("jitter", grade(m.precisionPx, T.precision), `Pointer is noisy — ${tip}`);
+      if (shake >= shakeT.fair) add("jitter", grade(shake, shakeT), `Pointer is noisy — ${tip}`);
     }
 
     issues.sort((a, c) => RANK[c.severity] - RANK[a.severity]);
@@ -135,7 +144,7 @@
       light: Number.isFinite(m.luma)
         ? Math.max(0, Math.min(1, m.luma < 140 ? (m.luma - T.lumaDark.poor) / (140 - T.lumaDark.poor) : (T.lumaBright.poor - m.luma) / (T.lumaBright.poor - 140)))
         : null,
-      steady: Number.isFinite(m.precisionPx) ? closeness(m.precisionPx, T.precision.poor) : null,
+      steady: Number.isFinite(shake) ? closeness(shake, shakeT.poor) : null,
       pose: deltas
         ? Math.min(closeness(deltas.yaw, T.yaw.poor), closeness(deltas.pitch, T.pitch.poor), closeness(deltas.roll, T.roll.poor))
         : null,

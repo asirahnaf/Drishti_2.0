@@ -65,3 +65,10 @@ test("page text never goes in as HTML (site names are typed by a carer)", () => 
   const src = fs.readFileSync(path.join(root, "src/start/start.js"), "utf8");
   assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(src));
 });
+
+test("big tiles are slower than the sidebar: grace after opening, 2× dwell, rest before filling", () => {
+  assert.deepEqual(S.TILE_DWELL, { graceMs: 1500, dwellScale: 2, maxDwellMs: 3000, startDelayMs: 350 });
+  const src = fs.readFileSync(path.join(root, "src/start/start.js"), "utf8");
+  for (const k of ["dwellScale", "maxDwellMs", "startDelayMs"]) assert.ok(src.includes(`${k}: TILE_DWELL.${k}`), `zones carry ${k}`);
+  assert.ok(/if \(performance\.now\(\) < readyAt\) return \[\]/.test(src), "no zones during the grace period");
+});

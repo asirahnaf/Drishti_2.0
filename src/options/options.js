@@ -46,7 +46,7 @@
   dwellEl.addEventListener("change", async () => {
     const ms = clampDwellMs(dwellEl.value);
     try {
-      await send("drishti:set-settings", { patch: { dwellMs: ms } });
+      await send("drishti:set-settings", { patch: { dwellMs: ms, dwellChosen: true } });
       dwellStatusEl.textContent = `Saved: ${secs(ms)}.`;
     } catch (e) {
       dwellStatusEl.textContent = "Couldn't save: " + (e?.message || e);
