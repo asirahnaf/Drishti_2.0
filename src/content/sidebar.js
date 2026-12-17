@@ -336,7 +336,10 @@
           const groupRect = groupEl?.getBoundingClientRect();
           // Expand horizontal hitbox to cover the right 35% of the screen (Fitts' Law) for Gaze
           // Safe reading area remains on the left 65% of the viewport
-          const triggerLeft = Math.min(r.left - 450, window.innerWidth * 0.65);
+          // Exactly the right 35% (README §6). It used to be min(button − 450 px, 65%), which
+          // in a narrow window reached 60% across: over the start page's clock and the
+          // study page's text column, so reading there could fill Up / Down.
+          const triggerLeft = Math.min(r.left, window.innerWidth * 0.65);
           return {
             left: triggerLeft,
             right: r.right,

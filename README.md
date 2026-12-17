@@ -161,7 +161,7 @@ flowchart TD
   - *"Send to caregiver"* opens WhatsApp Web in a new tab with the page title and link already typed in a chat to the caregiver's saved number; someone still presses **Send**. Without voice: **More → Caregiver** in the sidebar does the same. *"Share on WhatsApp"* lets you pick the contact instead.
   - *"Caregiver settings"* opens the Tara settings page ([`options.html`](src/options/options.html)), where a helper saves the caregiver's name and WhatsApp number (with country code).
 - Read-aloud is available by voice (*"read aloud"* / *"stop reading"*); it reads the page title and opening headings/paragraphs (up to ~1,200 characters).
-- **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge) with zero-gap 1D Voronoi partitioning.
+- **Wide Fitts' Law Hitboxes:** 35% horizontal screen acquisition zone (`0.65 * innerWidth` to right edge, never further left, so the left 65% stays a safe reading area in any window size) with zero-gap 1D Voronoi partitioning.
 
 ### 7. Calibration & Accuracy Check ([`gaze.js`](src/content/gaze.js), [`calibration.js`](src/content/calibration.js))
 - **9 dots, one at a time, centre first:** the centre, then the four edges, then the corners (at 18 % / 82 % of the screen). **No pointer is shown while the dots run**: eyes chase a visible cursor, and a cursor pulled onto the dot would hide the real error.
