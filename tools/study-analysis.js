@@ -61,19 +61,54 @@ function gather(files, kind, keyOf) {
     for (const r of S.parseCsv(f.text)) {
       const k = keyOf ? keyOf(r) : null;
       if (k !== null) { if (seen.has(k)) continue; seen.add(k); }
-      out.push(r);
+      out.push({ ...r, _file: f.name });
     }
+  }
+  return out;
+}
+
+/** Only this participant's rows (a "saved results" backup holds everyone's). */
+const ownRows = (rows, pid) => (pid ? rows.filter((r) => !r.participant || String(r.participant).trim().toUpperCase() === pid) : rows);
+
+/**
+ * Per condition, only the LATEST task session (a condition re-run after a problem must
+ * not be averaged with the first run). A session is the `session` column (tasks.js),
+ * or the file for older files. warn(msg) is told when a run was dropped.
+ */
+function latestTaskSessions(rows, warn) {
+  const byCond = {};
+  for (const r of rows) ((byCond[r.condition] ||= {})[r.session || r._file] ||= []).push(r);
+  const out = [];
+  for (const [c, sessions] of Object.entries(byCond)) {
+    const last = (rs) => rs.reduce((m, r) => (String(r.started_at) > m ? String(r.started_at) : m), "");
+    const keys = Object.keys(sessions).sort((a, b) => (last(sessions[a]) < last(sessions[b]) ? -1 : 1));
+    if (keys.length > 1) warn(`${c}: ${keys.length} task sessions found; using only the latest (${last(sessions[keys.at(-1)]) || keys.at(-1)})`);
+    out.push(...sessions[keys.at(-1)]);
+  }
+  return out;
+}
+
+/** Per form + condition, only the LATEST save (a corrected re-save replaces the first). */
+function latestFormSaves(rows, warn) {
+  const groups = {};
+  for (const r of rows) ((groups[`${r.form}|${r.condition}`] ||= {})[r.saved_at] ||= []).push(r);
+  const out = [];
+  for (const [g, saves] of Object.entries(groups)) {
+    const keys = Object.keys(saves).sort();
+    if (keys.length > 1) warn(`${g.replace("|", " ").trim()}: saved ${keys.length} times; using the latest (${keys.at(-1)})`);
+    out.push(...saves[keys.at(-1)]);
   }
   return out;
 }
 
 /**
  * One participant's files → { [condition]: { metric: value } }.
- * files: [{ name, text }]
+ * files: [{ name, text }]; pid (e.g. "P01") keeps only that participant's rows;
+ * warn(msg) receives notes about dropped duplicate runs / saves.
  */
-function analyzeParticipant(files) {
-  const tasks = gather(files, "tasks", (r) => [r.condition, r.block, r.trial, r.started_at].join("|"));
-  const forms = gather(files, "forms", (r) => [r.form, r.condition, r.item].join("|"));
+function analyzeParticipant(files, pid = null, warn = () => {}) {
+  const tasks = latestTaskSessions(ownRows(gather(files, "tasks", (r) => [r.participant, r.condition, r.block, r.trial, r.started_at].join("|")), pid), warn);
+  const forms = latestFormSaves(ownRows(gather(files, "forms", (r) => [r.participant, r.form, r.condition, r.item, r.saved_at].join("|")), pid), warn);
   const tracking = gather(files, "tracking", (r) => [r.time, r.seq].join("|"));
   const accuracy = gather(files, "accuracy", (r) => [r.time, r.run_id, r.kind].join("|"));
   const out = {};
@@ -107,7 +142,7 @@ function analyzeParticipant(files) {
     const dict = pick("dictation");
     if (dict.length) {
       m.dictation_wer = S.mean(dict.map((r) => S.wer(r.target, r.text)));
-      m.dictation_time_s = S.mean(dict.map((r) => sec(Number(r.duration_ms))));
+      m.dictation_time_s = doneTime(dict); // completed trials only, like every other time
     }
   }
 
@@ -147,8 +182,8 @@ function analyzeParticipant(files) {
 }
 
 /** Background answers of one participant (for the sample description). */
-function background(files) {
-  const rows = gather(files, "forms", (r) => [r.form, r.item].join("|")).filter((r) => r.form === "background");
+function background(files, pid = null) {
+  const rows = latestFormSaves(ownRows(gather(files, "forms", null), pid).filter((r) => r.form === "background"), () => {});
   return Object.fromEntries(rows.map((r) => [r.item, r.value]));
 }
 
@@ -193,8 +228,8 @@ function report(participants, backgrounds = {}) {
   }
 
   L.push("", "## Paired comparisons (Wilcoxon signed-rank)", "",
-    "Only participants with both values. Exact p for n ≤ 30 (two-sided). r = |z| / √n (0.1 small, 0.3 medium, 0.5 large).", "",
-    "| comparison | n | median A | median B | W+ | p | r |", "|---|---|---|---|---|---|---|");
+    "Only participants with both values. Pairs with no difference are dropped by the test, so n (non-zero) can be smaller than pairs; p and r use n. Exact p for n ≤ 30 (two-sided). r = |z| / √n (0.1 small, 0.3 medium, 0.5 large).", "",
+    "| comparison | pairs | n (non-zero) | median A | median B | W+ | p | r |", "|---|---|---|---|---|---|---|---|");
   for (const [label, ka, ca, kb, cb] of PAIRS) {
     const a = [], b = [];
     for (const p of pids) {
@@ -203,7 +238,7 @@ function report(participants, backgrounds = {}) {
     }
     if (a.length < 2) continue;
     const w = S.wilcoxonSignedRank(a, b);
-    L.push(`| ${label} | ${a.length} | ${fmt(S.median(a))} | ${fmt(S.median(b))} | ${fmt(w.wPlus, 1)} | ${fmtP(w.p)} | ${fmt(w.r)} |`);
+    L.push(`| ${label} | ${a.length} | ${w.n ?? ""} | ${fmt(S.median(a))} | ${fmt(S.median(b))} | ${fmt(w.wPlus, 1)} | ${fmtP(w.p)} | ${fmt(w.r)} |`);
   }
   L.push("", "With fewer than 6 pairs no two-sided exact p can fall below .05; report those as descriptive only.", "");
   return L.join("\n");
@@ -229,20 +264,24 @@ function main(argv) {
   const oi = args.indexOf("--out");
   if (!root) { console.error("usage: node tools/study-analysis.js <study-data folder> [--out <folder>]"); process.exit(2); }
   const out = oi >= 0 && args[oi + 1] ? args[oi + 1] : root;
-  const participants = {}, backgrounds = {};
+  const participants = {}, backgrounds = {}, allNotes = [];
   for (const e of fs.readdirSync(root, { withFileTypes: true })) {
     if (!e.isDirectory() || !/^P\d{2,3}$/i.test(e.name)) continue;
     const files = readFolder(path.join(root, e.name));
     const pid = e.name.toUpperCase();
-    participants[pid] = analyzeParticipant(files);
-    backgrounds[pid] = background(files);
+    const notes = [];
+    participants[pid] = analyzeParticipant(files, pid, (m) => notes.push(m));
+    backgrounds[pid] = background(files, pid);
+    for (const m of notes) console.log(`  ! ${pid} ${m}`);
+    allNotes.push(...notes.map((m) => `${pid}: ${m}`));
     const n = (k) => files.filter((f) => kindOf(f.name) === k).length;
     console.log(`${pid}: ${n("tasks")} task, ${n("forms")} form, ${n("tracking")} tracking, ${n("accuracy")} accuracy file(s)`);
   }
   fs.mkdirSync(out, { recursive: true });
   const csv = [["participant", "condition", ...METRICS], ...tableRows(participants)].map(S.csvLine).join("\r\n") + "\r\n";
   fs.writeFileSync(path.join(out, "participants.csv"), csv);
-  fs.writeFileSync(path.join(out, "report.md"), report(participants, backgrounds));
+  fs.writeFileSync(path.join(out, "report.md"), report(participants, backgrounds) +
+    (allNotes.length ? "\n## Data notes\n\n" + allNotes.map((n) => `- ${n}`).join("\n") + "\n" : ""));
   console.log(`Wrote ${path.join(out, "participants.csv")} and ${path.join(out, "report.md")}`);
 }
 

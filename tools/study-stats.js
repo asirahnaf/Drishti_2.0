@@ -84,9 +84,21 @@ function tlxRaw(ratings) {
   return v.reduce((a, b) => a + b, 0) / 6;
 }
 
-/** Lower case, punctuation removed (apostrophes kept), split into words. */
+// Speech recognisers write numbers either way ("nine" or "9"): digits 0–99 are spelled
+// out, so the same words count as the same, and a dictation trial can finish.
+const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+  "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+function spellNumber(tok) {
+  if (!/^\d{1,2}$/.test(tok)) return [tok];
+  const n = Number(tok);
+  if (n < 20) return [ONES[n]];
+  return n % 10 ? [TENS[Math.floor(n / 10)], ONES[n % 10]] : [TENS[n / 10]];
+}
+
+/** Lower case, punctuation removed (apostrophes kept), digits 0–99 spelled out, split into words. */
 function words(text) {
-  return String(text || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9'\s]/g, " ").split(/\s+/).filter(Boolean);
+  return String(text || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9'\s]/g, " ").split(/\s+/).filter(Boolean).flatMap(spellNumber);
 }
 
 /**

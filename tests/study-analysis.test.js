@@ -90,7 +90,7 @@ test("table rows and report: per-condition summary and paired tests", () => {
   assert.match(md, /Age: mean 27\.0/);
   assert.match(md, /\| sus \| 53\.50 \(1\.87\), 53\.50, n=6 \| 73\.50/);
   // All six head SUS scores are higher: exact two-sided p = 2/64.
-  assert.match(md, /\| sus: gaze vs head \| 6 \| 53\.50 \| 73\.50 \| 0\.0 \| \.031 \|/);
+  assert.match(md, /\| sus: gaze vs head \| 6 \| 6 \| 53\.50 \| 73\.50 \| 0\.0 \| \.031 \|/);
   assert.match(md, /\| scroll_time_s: gaze vs head \| 6 \|/);
 });
 
@@ -100,4 +100,42 @@ test("questionnaire rows are long format with every item", () => {
   assert.deepEqual(Object.keys(rows[0]), Q.COLUMNS);
   assert.equal(Q.SUS.length, 10);
   assert.equal(Q.TLX.length, 6);
+});
+
+// --- Review fixes (17 Dec): no other participants, latest run / save only, one time rule
+test("a backup file with other participants' rows adds nothing to this participant", () => {
+  const rows = [
+    taskRow({ participant: "P01", condition: "gaze", task: "scroll", block: "scroll", trial: 1, duration_ms: 10000, started_at: "2026-12-20T10:00:00Z" }),
+    taskRow({ participant: "P02", condition: "gaze", task: "scroll", block: "scroll", trial: 1, duration_ms: 50000, started_at: "2026-12-20T11:00:00Z" }),
+  ];
+  const m = A.analyzeParticipant([{ name: "study-tasks-P01-saved-1.csv", text: csv(T.COLUMNS, rows) }], "P01");
+  assert.equal(m.gaze.scroll_time_s, 10);
+});
+
+test("a re-run condition: only the latest session counts, and a note says so", () => {
+  const run = (session, ms, at) => taskRow({ condition: "gaze", task: "scroll", block: "scroll", trial: 1, duration_ms: ms, started_at: at, session });
+  const notes = [];
+  const m = A.analyzeParticipant([
+    { name: "study-tasks-P01-gaze-a.csv", text: csv(T.COLUMNS, [run("s1", 90000, "2026-12-20T10:00:05Z")]) },
+    { name: "study-tasks-P01-gaze-b.csv", text: csv(T.COLUMNS, [run("s2", 12000, "2026-12-20T10:20:05Z")]) },
+  ], "P01", (n) => notes.push(n));
+  assert.equal(m.gaze.scroll_time_s, 12);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /gaze: 2 task sessions/);
+});
+
+test("a questionnaire saved twice: the latest save is used", () => {
+  const save = (at, v) => Q.rowsFor("P01", "condition", "gaze", Object.fromEntries([...Array(10)].map((_, i) => [`sus${i + 1}`, v]).concat(Q.TLX.map((t) => [`tlx_${t.key}`, 50]))), at);
+  const f = (rows, n) => ({ name: `study-forms-P01-condition-gaze-${n}.csv`, text: csv(Q.COLUMNS, rows) });
+  const m = A.analyzeParticipant([f(save("2026-12-20T10:00:00Z", 1), 1), f(save("2026-12-20T10:05:00Z", 3), 2)], "P01");
+  assert.equal(m.gaze.sus, S.susScore(Array(10).fill(3)));
+});
+
+test("dictation time counts completed trials only, like every other time", () => {
+  const rows = [
+    taskRow({ condition: "dictation", task: "dictation", block: "voice", trial: 1, duration_ms: 10000, target: "a b", text: "a b", started_at: "x1" }),
+    taskRow({ condition: "dictation", task: "dictation", block: "voice", trial: 2, duration_ms: 120000, completed: 0, timed_out: 1, target: "a b", text: "a", started_at: "x2" }),
+  ];
+  const m = A.analyzeParticipant([{ name: "study-tasks-P01-dictation-1.csv", text: csv(T.COLUMNS, rows) }], "P01");
+  assert.equal(m.dictation.dictation_time_s, 10);
 });

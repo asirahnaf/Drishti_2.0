@@ -17,7 +17,8 @@
 //   precisionPx typical sample-to-sample distance of the raw pointer, CSS px: 1.2 × the
 //               median step, which equals the RMS step for pure tracker noise but is not
 //               pushed up by occasional small eye movements (null if too few samples)
-//   steadyPx    eye mode: the same step measure AFTER the fixation filter (gaze-filter.js),
+//   steadyPx    eye mode: the same step measure (1.2 × median step, jumps ≥ 250 px left
+//               out) AFTER the fixation filter (gaze-filter.js),
 //               i.e. how much the pointer the user sees actually shakes. When present it
 //               is what "pointer is noisy" is graded on: raw webcam eye signals are nearly
 //               always > 70 px, but the filter takes that down to a few px, so grading the
@@ -124,10 +125,13 @@
       else if (a >= T.oneEyeMs || b >= T.oneEyeMs) add("one-eye", "fair", "One eye isn't visible — check glasses glare or hair");
     }
 
+    // Eye mode before the filtered figure exists (fewer than 10 filtered steps, e.g. the
+    // mouse is in use): don't grade the raw signal, it is always "noisy" on a webcam.
+    const eyeWaiting = m.mode === "gaze" && !Number.isFinite(m.steadyPx);
     const steadyOnly = Number.isFinite(m.steadyPx);
     const shake = steadyOnly ? m.steadyPx : m.precisionPx;
     const shakeT = steadyOnly ? T.steady : T.precision;
-    if (Number.isFinite(shake)) {
+    if (Number.isFinite(shake) && !eyeWaiting) {
       // Pointer noise comes from the tracker (few iris pixels per screen pixel), not from
       // the user's head, so the advice is about light and distance, never "keep still".
       const dim = Number.isFinite(m.luma) && m.luma < T.noisyLuma;
@@ -144,7 +148,7 @@
       light: Number.isFinite(m.luma)
         ? Math.max(0, Math.min(1, m.luma < 140 ? (m.luma - T.lumaDark.poor) / (140 - T.lumaDark.poor) : (T.lumaBright.poor - m.luma) / (T.lumaBright.poor - 140)))
         : null,
-      steady: Number.isFinite(shake) ? closeness(shake, shakeT.poor) : null,
+      steady: Number.isFinite(shake) && !eyeWaiting ? closeness(shake, shakeT.poor) : null,
       pose: deltas
         ? Math.min(closeness(deltas.yaw, T.yaw.poor), closeness(deltas.pitch, T.pitch.poor), closeness(deltas.roll, T.roll.poor))
         : null,

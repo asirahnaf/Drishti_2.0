@@ -45,7 +45,9 @@ history and is refreshed in step 9.)
 | 6o | **Slower, from tester feedback** — start page tiles: 1.5 s grace after the page appears, 2× dwell time (max 3 s), ring starts only after 0.35 s rest (`zone.dwellScale` / `startDelayMs` in the dwell engine); default dwell 0.75 → 1 s (one-time move for people who never chose one; `dwellChosen` kept); **More → Caregiver** tile = voice "send to caregiver" | ✅ |
 | 6p | **Tracking panel out of the way** — eye mode grades "pointer is noisy" on the filtered pointer (`steadyPx`, warn > 15 px) instead of the raw webcam signal (always > 70 px, which kept the card open after every calibration); automatic note is one line, full card only when pinned (Alt+H / "show tracking" / Details); "hide tracking" keeps it closed, saved as `hudHidden` | ✅ |
 | 6q | **Scroll steps that can't trap a target** — Up/Down move 80% of the box; reversing halves the step (min 10%, reset after 5 s or on another panel). Found in the study dry run: with fixed 742 px steps, a 120 px target under the 132 px task bar swapped between just-hidden positions forever (scroll trial 3 always timed out) | ✅ |
+| 6r | **Whole-project review fixes (17 Dec)** — start tiles count only inside the tile for gaze and beat the sidebar band; sidebar edges measured live (Down reachable after resize/F11); camera switched off after a 30 s start timeout and when the tab is hidden during start; precision_px / steady_px use one statistic (1.2 × median, jumps ≥ 250 px out); dictation send only from the text box's own form/container (never X's Repost); Resume only on its button, slower; links / quick talk wait while paused; "close" on the calibrate-now card = not now; link picker rescans only on page scroll and drops a filling ring; hide tracking works with tracking off; HUD timers reset; stale calibration reply ignored after a fast mode switch; voice "new tab" opens the start page; README Accela numbers corrected | ✅ |
 | 7a | **Measurement kit** — `study/tasks.html` (timed scroll, reading, links by dwell / voice / mouse, dictation; one CSV row per trial), `study/questionnaires.html` (background, SUS, raw NASA-TLX, final ranking; long-format CSV), `tools/study-analysis.js` (per-participant folders → `participants.csv` + `report.md`: mean (SD), median, exact Wilcoxon signed-rank with r), `study/PROTOCOL.md` (setup, consent, counterbalanced order, steps); `study-data/` git-ignored; tests in `study-stats`, `study-tasks`, `study-analysis` | ✅ |
+| 7b | **Kit review fixes (17 Dec)** — analysis: own participant only, latest task session / form save per condition (+ "Data notes"), dictation time from completed trials, Wilcoxon n shown; WER spells digits 0–99; tasks: `session` column, trial-1 scroll steps from the start, backup download per participant, F5 hint; PROTOCOL: reload the tasks tab and do calibration / checks / save log there, "hide tracking" during trials, fixed-order limitation, re-run instructions | ✅ |
 | 7 | Measurement phase — run the study (pilot P00 first) | ⬜ |
 | 8 | Update thesis + viva cheat sheet numbers to match the final code | ⬜ |
 | 9 | Docs cleanup (README duplicates and broken links, this file) | ✅ README/manifest/PROGRESS realigned with the code (Dec 2026) |
@@ -68,7 +70,7 @@ history and is refreshed in step 9.)
 - **Browsers:** Chrome **+ Edge** both supported (same folder/code — see
   `src/content/platform.js` for the normalized `chrome`/`browser` handle).
 - **MVP target sites:** YouTube (Tier 1) + **Mastodon** (Tier 2).
-- **Dwell defaults:** 750 ms dwell, 400 ms cooldown (seeded in the service worker).
+- **Dwell defaults:** 1 s dwell (was 750 ms until Dec 2026; testers found it too fast), 400 ms cooldown (seeded in the service worker). Start page tiles take twice the dwell time.
 - **Gaze engine:** WebGazer 1.7.3 (vendored) + MediaPipe FaceMesh (bundled locally),
   runs in an **extension-origin iframe**, NOT in the page/content-script context.
 
@@ -94,10 +96,13 @@ history and is refreshed in step 9.)
 ## What works right now
 
 Sidebar (right edge): **Gaze / Voice** toggles, the **Eye Gaze ↔ Head Motion** switcher, and three big
-dwell buttons — **Up, Quick Talk, Down**. Dwell ring fills on gaze or mouse; green flash on fire.
+dwell buttons — **Up, Links, Quick Talk, More, Down**. Dwell ring fills on gaze or mouse; green flash on fire.
 
-- **Up / Down** — scroll the page.
+- **Up / Down** — scroll the panel you last looked at (80% steps, halved on each reversal).
+- **Links** — click links by gaze alone (screen area → numbered tiles).
 - **Quick Talk** — opens the AAC phrase drawer (Yes, No, Water, Help!, Thanks, Back).
+- **More** — Back, Next tab, Close tab, Caregiver, Pause / Resume, Voice on/off, Eye / Head mode, Exit full screen.
+- **Start page** — Tara replaces the new tab page (search, six sites, Quick Talk, Calibrate).
 - **Voice** — navigation, site search, link hints ("show links" → "click 4"), dictation, tab control,
   read aloud, share / copy link, send to caregiver (WhatsApp), tracking on / off, like, screenshot,
   calibrate, recenter, HUD.
@@ -225,7 +230,7 @@ no `unsafe-eval` is needed and we keep the current CSP. Worth a quick test.
 
 ---
 
-## Files (current)
+## Files (old snapshot, history — see the README for the current file tree)
 
 ```
 manifest.json                          MV3. content_scripts: platform→dwell→sidebar→gaze→content.
@@ -265,7 +270,7 @@ nothing else in the app needs to change when we finish Step 3.
 
 ---
 
-## STEP 5 PLAN — next after Step 3 (Audio layer)
+## (history) STEP 5 PLAN — superseded (the Audio / Comment / Reply buttons it mentions were removed)
 
 Voice input for Comment/Reply + read-aloud already exists (Audio button).
 - SpeechRecognition (Web Speech API) for dictation; wire to Comment/Reply zones.
@@ -290,7 +295,7 @@ Voice input for Comment/Reply + read-aloud already exists (Audio button).
 
 ## Open questions still pending (§10 of the plan)
 
-- Dwell default 750 ms — revisit after real gaze testing (may need longer).
+- Dwell default: raised to 1 s (Dec 2026, tester feedback); confirm with the study's data.
 - Which Tier 3 (no-API) site matters most → first scrape adapter (Step 9).
 - Live Share signaling server host (self-host vs managed) → Step 8.
 - Privacy stance on cloud speech + telemetry.

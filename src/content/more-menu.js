@@ -14,7 +14,11 @@
 
   /** The drawer's tiles for a state { paused, voiceOn, mode, fullscreen }. */
   function menuTiles({ paused = false, voiceOn = false, mode = "gaze", fullscreen = false } = {}) {
-    if (paused) return [{ id: "mnu-resume", glyph: "▶", label: "Resume", hint: "Look here to use Tara again" }];
+    // Resume sits right where the eyes were when Pause fired, so it is deliberately hard
+    // to trigger by accident: only its own button counts (not the sidebar's wide band),
+    // the ring starts after 0.5 s of rest, and it takes twice the dwell time.
+    if (paused) return [{ id: "mnu-resume", glyph: "▶", label: "Resume", hint: "Look here to use Tara again",
+      exact: true, pad: 0, startDelayMs: 500, dwellScale: 2, maxDwellMs: 3000 }];
     const tiles = [];
     if (fullscreen) tiles.push({ id: "mnu-exit-fs", glyph: "⤢", label: "Exit full screen" });
     tiles.push(

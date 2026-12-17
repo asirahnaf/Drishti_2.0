@@ -145,6 +145,13 @@
       this._reset(STATE.IDLE);
     }
 
+    /** Drop the ring in progress (e.g. the tiles were rebuilt with the same ids). */
+    cancel() {
+      if (this.state === STATE.COOLDOWN) return;
+      this._reset(STATE.IDLE);
+      this._emit(0);
+    }
+
     _reset(state) {
       this.state = state;
       this.zoneId = null;
@@ -169,10 +176,32 @@
         return null;
       }
 
-      // 2. Gaze input: Wide 35% horizontal Voronoi acquisition, made sticky
+      // 2. Gaze input. Zones marked `exact` (the start page's big tiles) count only
+      // inside their own box (plus `pad`, or 40 px for the one being dwelled), and win
+      // over the sidebar's wide band: without this, looking at the clock above the
+      // Search tile filled Search, and the band reached over the right-hand tiles.
+      let exactHit = null;
+      for (const z of this.zones) {
+        if (!z.exact) continue;
+        const r0 = z.getRect();
+        if (!r0) continue;
+        const r = r0.rawRect || r0; // the real button, never the sidebar's wide band
+        const pad = z.id === this.zoneId ? 40 : (z.pad ?? 16);
+        if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+          if (z.id === this.zoneId) { exactHit = z; break; }
+          exactHit = exactHit || z;
+        }
+      }
+      if (exactHit) {
+        this._challenger = null;
+        return exactHit;
+      }
+
+      // Wide 35% horizontal Voronoi acquisition (sidebar), made sticky
       const cands = [];
 
       for (const z of this.zones) {
+        if (z.exact) continue;
         const r = z.getRect();
         if (!r) continue;
 

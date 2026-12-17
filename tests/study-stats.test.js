@@ -87,3 +87,8 @@ test("Wilcoxon signed-rank: normal approximation above 30 pairs", () => {
   assert.ok(w.p > 0 && w.p < 1);
   assert.ok(w.r >= 0 && w.r <= 1);
 });
+
+test("WER: digits and number words are the same word (recognisers write either)", () => {
+  assert.equal(S.wer("The library opens at nine in the morning", "the library opens at 9 in the morning"), 0);
+  assert.equal(S.wer("twenty five", "25"), 0);
+});

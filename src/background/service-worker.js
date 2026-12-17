@@ -25,9 +25,10 @@ const MSG = {
 
 const MAX_DATA_URL = 2_000_000; // Chrome's URL length limit is 2 MB
 
-// New tabs open a real web page, not the browser's new-tab page: extensions cannot
-// run on edge://newtab, so voice control would be lost there.
-const NEW_TAB_URL = "https://www.google.com";
+// New tabs open Tara's start page (src/start), where the sidebar and voice work. Opened
+// by its own address, so it works even if the browser kept its own new-tab page
+// (Edge asks "Keep changes?" for the manifest's newtab override).
+const NEW_TAB_URL = ext.runtime.getURL("src/start/start.html");
 
 /** Voice tab control. index is 1-based; -1 = last tab. */
 async function tabCommand({ op, index, url, query }, senderTab) {

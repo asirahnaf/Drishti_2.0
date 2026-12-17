@@ -7,6 +7,7 @@
     "participant", "condition", "task", "block", "trial", "target", "started_at", "ended_at", "duration_ms",
     "completed", "timed_out", "skipped", "scroll_steps", "reversals", "overshoots", "wrong_clicks",
     "text", "reference", "viewport_w", "viewport_h",
+    "session", // when this condition's session started: the analysis keeps only the latest one
   ];
   const LINKS = ["Rainfall", "Volcano", "Glacier", "Harbour", "Lighthouse", "Orchard",
     "Desert", "Canyon", "Meadow", "Island", "Waterfall", "Forest"];
@@ -188,6 +189,7 @@
           text: t.task === "dictation" ? ui.dictBox.value : "",
           reference: t.task === "dictation" ? t.target : "",
           viewport_w: innerWidth, viewport_h: innerHeight,
+          session: session.id,
         };
         session.rows.push(row);
         keep(row);
@@ -226,7 +228,9 @@
           await sleep(1000);
         }
         if (t.task === "dictation") ui.dictBox.focus();
-        if (t.task === "scroll" && index > 0) steps.reset(scrollY);
+        // Count from the start of the trial for every trial (trial 1 used to include
+        // scrolling during the countdown).
+        if (t.task === "scroll") steps.reset(scrollY);
         if (t.task === "reading") steps.reset(scrollY);
         t.startedAt = new Date();
         t.t0 = performance.now();
@@ -283,15 +287,20 @@
     const participant = $("participant").value.trim().toUpperCase();
     const condition = $("condition").value;
     if (!/^P\d{2,3}$/.test(participant)) { say("Participant ID must look like P01."); return; }
-    session = { participant, condition, blocks: blocksFor(condition), rows: [] };
+    session = { id: new Date().toISOString(), participant, condition, blocks: blocksFor(condition), rows: [] };
     // Disable the setup fields so "dictate" and the link picker never pick them.
     for (const el of ui.setup.querySelectorAll("input, select, button")) el.disabled = true;
     runSession();
   });
+  // Backup download: only the participant whose ID is typed in (the browser keeps
+  // every session ever run here, and other people's rows must not end up in this
+  // participant's folder).
   $("saveNow").addEventListener("click", () => {
-    const rows = saved();
-    if (!rows.length) { say("Nothing saved in this browser yet."); return; }
-    download(rows, `study-tasks-saved-${stamp()}.csv`);
+    const pid = $("participant").value.trim().toUpperCase();
+    if (!/^P\d{2,3}$/.test(pid)) { say("Type the participant ID first (like P01), then download."); return; }
+    const rows = saved().filter((r) => r.participant === pid);
+    if (!rows.length) { say(`Nothing saved for ${pid} in this browser.`); return; }
+    download(rows, `study-tasks-${pid}-saved-${stamp()}.csv`);
   });
 
   buildArticle();

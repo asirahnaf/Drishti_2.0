@@ -198,7 +198,12 @@
       this.onTiles = onTiles || (() => {});
       this.state = null;
       this.hoverId = null;
-      this._onScroll = () => {
+      this._onScroll = (e) => {
+        // Only the page itself scrolling moves the links on screen. Carousels, chat
+        // panels and lazy-loading lists scroll on their own and used to throw the user
+        // back to the areas again and again.
+        const t = e?.target;
+        if (t && t !== document && t !== document.documentElement && t !== document.body) return;
         clearTimeout(this._scrollT);
         this._scrollT = setTimeout(() => this.isOpen && this._rescan(), 350);
       };
@@ -207,6 +212,11 @@
     get isOpen() { return !!this.state; }
 
     open() {
+      // Paused (More → Pause): only Resume works; link tiles mustn't replace it.
+      if (window.Drishti?.paused) {
+        this.toast("⏸ Tara is paused — look at Resume first", 3000);
+        return;
+      }
       if (this.sidebar.isAacOpen) this.sidebar.setAacOpen(false);
       window.addEventListener("scroll", this._onScroll, { passive: true, capture: true });
       this._rescan();
@@ -269,6 +279,9 @@
 
     _rescan() {
       this.state = initialState(scanLinks(), window.innerHeight);
+      // The new tiles reuse ids (lnk-0, lnk-1…) for DIFFERENT links: a ring that was
+      // filling on "2" must not finish on whatever is number 2 now.
+      NS.dwellInstance?.cancel?.();
       this._draw();
     }
 

@@ -55,6 +55,23 @@ Every participant does: background form → **mouse** (practice and baseline) �
 
 The pilot run is **P00** (the experimenter themself); leave P00 out of the analysis folder.
 
+Only gaze vs head is counterbalanced: mouse always comes first (it is the practice and baseline)
+and dictation always last. The analysis only compares gaze with head, but report the fixed order
+as a limitation (learning and tiredness can favour later conditions).
+
+## One rule for every condition: reload the tasks tab, then do everything in it
+
+Tara keeps the tracking log and the accuracy checks **in the tab where they happen**, and loses
+them when that tab reloads. The task page also needs a reload before each new condition (its
+setup fields stay locked after a session). So at the start of **every** condition:
+
+1. Click the **tasks tab** and press **F5**.
+2. Do everything for that condition **in this tab**: calibrate / recenter, "check accuracy",
+   the tasks, "check accuracy" again, "save log".
+
+Never calibrate or check accuracy in the questionnaires tab: those results would not be saved
+with the condition. (The calibration itself survives the reload; it is reused for up to 6 hours.)
+
 ## Session steps
 
 ### 1. Background (2 min)
@@ -62,18 +79,21 @@ Questionnaires tab → Participant ID → "Background" → fill in → **Save**.
 
 ### 2. Mouse condition (5 min)
 1. Tara tracking off. Participant uses the laptop's mouse or touchpad.
-2. Tasks tab → Participant ID, condition **mouse** → Start.
+2. Tasks tab → **F5** → Participant ID, condition **mouse** → Start.
 3. The bar at the top says what to do. Ctrl+Enter starts each part.
 4. At the end the CSV downloads by itself.
 5. Questionnaires tab → "After a condition", condition **mouse** → SUS + TLX → Save.
 
 ### 3. Gaze condition (12 min)
+0. Tasks tab in front → **F5**. Every step below happens in this tab.
 1. Tracking on, mode **Eye Gaze** (Alt+M switches mode). Show the HUD (Alt+H) and check distance and
    light are green, then press Alt+H again to close it (it stays open until closed and would cover
    the bottom-left of the task page; a one-line note appears by itself if tracking goes wrong).
 2. Say "calibrate" and do the full calibration.
 3. Say "check accuracy" once (the measured check that goes into the report).
 4. Experimenter's hand **off the mouse**, and the mouse moved off to the side, so it can't move the pointer.
+4a. Say **"hide tracking"**, so the one-line tracking note can't pop up during trials (it depends
+   on the room's light, so it would distract some participants and not others).
 5. Tasks tab → condition **gaze** → Start. Parts: scrolling (sidebar Up/Down by dwell),
    reading (just read, don't scroll), links with the **Links** button (dwell), links by **voice**
    ("show links", then "click" and the number).
@@ -82,17 +102,26 @@ Questionnaires tab → Participant ID → "Background" → fill in → **Save**.
 8. Questionnaires → condition **gaze** → SUS + TLX → Save. Offer a break.
 
 ### 4. Head condition (12 min)
-As gaze, but mode **Head Motion** (Alt+M), say "recenter" while looking at the middle of the screen
+As gaze (tasks tab → **F5** first, everything in that tab, "hide tracking" before the tasks), but
+mode **Head Motion** (Alt+M), say "recenter" while looking at the middle of the screen
 instead of the full calibration, then "check accuracy", tasks with condition **head**, "check accuracy"
 again, "save log", questionnaire with condition **head**.
 
 ### 5. Dictation (4 min)
-1. Voice on. Tasks tab → condition **dictation** → Start.
+1. Voice on. Tasks tab → **F5** → condition **dictation** → Start.
 2. Look at the text box and say "dictate", read the sentence shown, then say "done".
 3. The trial ends by itself when the text matches; otherwise Ctrl+Enter after "done".
 
 ### 6. Final form (3 min)
 Questionnaires → "Final" → rankings, preferred link method, comments → Save.
+
+### If something goes wrong
+- **A condition broke halfway** (tracking lost, browser crashed): run that condition again from
+  the start (tasks tab → F5 → Start). The analysis uses only the **latest** run of each condition,
+  and lists the dropped run under "Data notes" in `report.md`. Write it on the notes sheet too.
+- **A questionnaire was saved with a mistake:** save it again; the latest save is used.
+- **The CSV didn't download:** type the participant ID on the task page and click
+  **Download saved results** — it downloads only that participant's trials.
 
 ## Experimenter controls on the task page
 

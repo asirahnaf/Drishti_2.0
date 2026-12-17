@@ -350,6 +350,10 @@
           this.toast(d.msg, d.ms);
           break;
         case "ready":
+          if (!this._startWaiters && !this.running) {
+            this._post("stop"); // a start we already gave up on (timed out): camera off
+            break;
+          }
           this._startWaiters?.resolve(true);
           this._startWaiters = null;
           break;
@@ -430,6 +434,9 @@
         setTimeout(() => {
           if (this._startWaiters === mine) {
             this._startWaiters = null;
+            // The frame may still be waiting on the permission prompt or the model; if
+            // it gets there later it would turn the camera on with nobody using it.
+            this._post("stop");
             resolve(new Error("timed out starting camera"));
           }
         }, 30000);
@@ -456,8 +463,9 @@
       this.recenterOffsetX = 0;
       this.recenterOffsetY = 0;
 
-      // The tab was hidden while the camera started: don't run it (or calibrate) there.
-      if (resume && typeof document.visibilityState === "string" && document.visibilityState !== "visible") {
+      // The tab was hidden while the camera started (a resume, or the user switched tabs
+      // right after turning Gaze on): don't run it, or calibrate, in a background tab.
+      if (typeof document.visibilityState === "string" && document.visibilityState !== "visible") {
         await this.disable({ silent: true });
         return false;
       }
@@ -604,7 +612,15 @@
       this._post("setTrackingMode", { mode: this.trackingMode });
       // Switching to eye gaze while running: it needs a calibration. Reuse the saved one.
       if (this.running && this.trackingMode === "gaze" && !this._isCalibrating) {
+        const epoch = this.modelEpoch;
         this._request("calibRestore", "calibRestored").then((r) => {
+          // Mode switched again (or anything else moved the model) while waiting: this
+          // reply is stale. Re-send the current mode so the frame's reference pose is
+          // the current mode's, not the restored eye calibration's.
+          if (this.trackingMode !== "gaze" || this.modelEpoch !== epoch) {
+            this._post("setTrackingMode", { mode: this.trackingMode });
+            return;
+          }
           if (r?.ok) {
             this._useRestored(r, 4500);
           } else {
@@ -1198,6 +1214,7 @@
      * notNow adds a "Not now" button (= Esc) for the touch-up → full calibration card.
      */
     _cardActions(ui, ms, { notNow = false } = {}) {
+      this._resultOffer = notNow; // voice "close" on this card = Not now (content.js)
       const row = document.createElement("div");
       row.className = "actions";
       const mk = (label, key, cls = "") => {

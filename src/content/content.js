@@ -663,7 +663,8 @@
       case "hud": {
         const hud = window.Drishti?.hudInstance;
         if (!hud) break;
-        if (!window.__drishti?.gaze?.running) {
+        // "show" needs tracking running; "hide" works any time (it's a saved preference).
+        if (cmd.op === "show" && !window.__drishti?.gaze?.running) {
           sidebar.toast("Turn on Gaze first — the tracking panel shows camera quality", 3500);
           break;
         }
@@ -701,10 +702,15 @@
         window.Drishti?.linkPickerInstance?.open();
         break;
       case "card-close":
-      case "card-not-now":
-        // Calibration / accuracy results card (gaze.js): "not now" skips the offered calibration.
-        window.__drishti?.gaze?.closeResultCard(cmd.action === "card-not-now" ? "Escape" : "Space");
+      case "card-continue":
+      case "card-not-now": {
+        // Calibration / accuracy results card (gaze.js). "continue" accepts an offered
+        // calibration; "not now" skips it; "close" closes, which on the offer card is "not now".
+        const g = window.__drishti?.gaze;
+        const skip = cmd.action === "card-not-now" || (cmd.action === "card-close" && g?._resultOffer);
+        g?.closeResultCard(skip ? "Escape" : "Space");
         break;
+      }
       case "head-sensitivity": {
         // "head more sensitive" / "head sensitivity high". Saved, so every tab uses it.
         const g = window.__drishti?.gaze;
@@ -920,11 +926,10 @@
     const fixFilter = window.Drishti?.gazeFilter ? new window.Drishti.gazeFilter.FixationFilter() : null;
     const steadySteps = [];
     let lastFilterMode = null;
-    const steadyPx = () => {
-      if (steadySteps.length < 8) return null;
-      const s = [...steadySteps].sort((a, b) => a - b);
-      return s[s.length >> 1];
-    };
+    // Same statistic as the raw figure (precision_px, frame.js): 1.2 × the median step,
+    // jumps of 250 px or more left out as eye movements. So "shake X → Y px" and the
+    // log's precision_px / steady_px compare like with like.
+    const steadyPx = () => window.Drishti?.calibration?.typicalStepPx?.(steadySteps) ?? null;
     // Glide: the eye-gaze pointer slides to each new spot (gaze-filter.js Glide) instead
     // of jumping there. It runs on the screen refresh, and feeds the drawn pointer AND
     // the dwell point, so what you see is what fills.
@@ -1041,14 +1046,17 @@
             const curX = Math.max(0, Math.min(window.innerWidth, x));
             const curY = Math.max(0, Math.min(window.innerHeight, y));
 
-            if (mode !== lastFilterMode) { fixFilter?.reset(); steadySteps.length = 0; lastFilterMode = mode; }
+            // Mode switched: start the filter fresh, and stop the eye-mode glide so it
+            // doesn't keep drawing a "gaze" pointer between head frames.
+            if (mode !== lastFilterMode) { fixFilter?.reset(); steadySteps.length = 0; lastFilterMode = mode; stopGlide(); }
             if (fixFilter && mode !== "head") {
               const prevX = smoothedX, prevY = smoothedY;
               const out = fixFilter.push(curX, curY, performance.now());
               smoothedX = out.x;
               smoothedY = out.y;
               if (prevX !== null) {
-                steadySteps.push(Math.hypot(smoothedX - prevX, smoothedY - prevY));
+                const step = Math.hypot(smoothedX - prevX, smoothedY - prevY);
+                if (step < 250) steadySteps.push(step); // a jump to a new spot is not shake
                 if (steadySteps.length > 45) steadySteps.shift();
               }
             } else if (smoothedX === null || smoothedY === null) {

@@ -152,3 +152,47 @@ test("1 s default: people who never chose a dwell time move from 0.75 s once; ch
   assert.deepEqual(dwellDefaultPatch({ dwellMs: 1500 }), { dwellDefault: 1000 }, "a different time: kept");
   assert.equal(dwellDefaultPatch({ dwellMs: 750, dwellDefault: 1000 }), null, "only once");
 });
+
+// --- Exact zones (start page tiles, Resume): their own box only, and they beat the band
+function gazeEngine(zones) {
+  globalThis.requestAnimationFrame = () => 0;
+  const eng = new DwellEngine({ dwellMs: 1000 });
+  eng.setZones(zones);
+  eng.source = "gaze";
+  return eng;
+}
+const band = (id, top) => ({ id, getRect: () => ({ left: 800, right: 1000, top, bottom: top + 150, rawRect: { left: 920, right: 1000, top, bottom: top + 150 } }) });
+
+test("start tile: looking above or below it (the clock, the tip line) is not on the tile", () => {
+  const tile = { id: "start-search", exact: true, getRect: () => ({ left: 100, right: 700, top: 300, bottom: 400 }) };
+  const eng = gazeEngine([tile]);
+  assert.equal(eng._zoneAt(400, 350)?.id, "start-search");
+  assert.equal(eng._zoneAt(400, 310 - 40), null, "40 px above: the clock");
+  assert.equal(eng._zoneAt(400, 500), null, "below: the tip line");
+  assert.equal(eng._zoneAt(400, 290)?.id, "start-search", "within the 16 px margin");
+});
+
+test("a start tile under the sidebar's wide band wins over the band; outside tiles the band still works", () => {
+  const tile = { id: "start-site-2", exact: true, getRect: () => ({ left: 600, right: 850, top: 300, bottom: 420 }) };
+  const eng = gazeEngine([tile, band("up", 100), band("down", 400)]);
+  assert.equal(eng._zoneAt(820, 360)?.id, "start-site-2", "on the tile: the tile");
+  assert.equal(eng._zoneAt(900, 470)?.id, "down", "in the band, off any tile: the sidebar");
+});
+
+test("Resume (exact) counts only on its real button, not the sidebar's wide band", () => {
+  const resume = { ...band("mnu-resume", 200), exact: true, pad: 0 };
+  const eng = gazeEngine([resume]);
+  assert.equal(eng._zoneAt(850, 250), null, "watching something in the right third: no Resume");
+  assert.equal(eng._zoneAt(950, 250)?.id, "mnu-resume");
+});
+
+test("cancel() drops a ring in progress", () => {
+  const eng = gazeEngine([band("down", 400)]);
+  eng._running = true; eng.lastTickTime = 1000;
+  eng.update(950, 450, "gaze");
+  let t = 1000; for (let i = 0; i < 20; i++) eng._tick((t += 16));
+  assert.ok(eng.progress > 0.2);
+  eng.cancel();
+  assert.equal(eng.progress, 0);
+  assert.equal(eng.zoneId, null);
+});

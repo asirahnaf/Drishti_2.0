@@ -47,3 +47,7 @@ test("CSV row follows the column order and leaves missing values empty", () => {
   assert.equal(cells[T.COLUMNS.indexOf("wrong_clicks")], 0, "zero is kept");
   assert.equal(cells[T.COLUMNS.indexOf("text")], "");
 });
+
+test("each trial row records its session, so a re-run condition can be told apart", () => {
+  assert.equal(T.COLUMNS.at(-1), "session");
+});
