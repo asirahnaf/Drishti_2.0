@@ -44,3 +44,13 @@ test("\"hide tracking\" keeps even the note closed until \"show tracking\"", () 
   assert.equal(h.hidden, false, "showing clears hide");
   assert.equal(h.expanded, true);
 });
+
+test("turning tracking off resets the problem timer, so the next session waits 1.5 s again", () => {
+  const h = fakeHud();
+  h.el.hud.classList.remove = () => {};
+  h.visible = true;
+  bad(h, 1000); bad(h, 3000);
+  assert.equal(h.expanded, true);
+  h.setVisible(false);
+  assert.deepEqual([h.level, h.badSince, h.goodSince, h.expanded], [null, 0, 0, false]);
+});

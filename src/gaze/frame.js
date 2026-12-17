@@ -809,7 +809,9 @@
   const IRIS_MM = 11.7;     // human horizontal iris diameter is ~11.7 mm (±0.5) across adults
   const CAM_HFOV_DEG = 62;  // typical laptop webcam horizontal field of view
   const EYE_CLOSED_EAR = 0.15;
-  const Q_SACCADE_PX = 120; // larger jumps are eye movements, not jitter
+  // Larger jumps are eye movements, not jitter. (Was 120 px, but webcam eye noise alone
+  // jumps 40–130 px, so noisy setups were under-reported.) Same rule as steady_px.
+  const Q_SACCADE_PX = 250;
   const Q_WINDOW = 30;      // ~1 s of samples at 30 fps
 
   /** Feed every pointer sample (gaze or head) for the precision estimate. */

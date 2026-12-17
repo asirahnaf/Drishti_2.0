@@ -185,3 +185,10 @@ test("eye mode: \"noisy\" is graded on the FILTERED pointer, so raw webcam shake
   assert.equal(assessQuality({ ...eye, steadyPx: 40 }).level, "poor");
   assert.equal(assessQuality({ ...good, precisionPx: 160 }).level, "poor", "head mode (no steadyPx): raw figure as before");
 });
+
+test("eye mode before the filtered figure exists (mouse in use): raw shake is not graded", () => {
+  const r = assessQuality({ ...good, mode: "gaze", precisionPx: 160 });
+  assert.equal(r.level, "good");
+  assert.equal(r.meters.steady, null);
+  assert.equal(assessQuality({ ...good, mode: "head", precisionPx: 160 }).level, "poor", "head mode: graded as before");
+});

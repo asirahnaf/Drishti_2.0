@@ -9,7 +9,7 @@
   "use strict";
   const NS = (window.Drishti = window.Drishti || {});
 
-  // 4 large essential targets: Up, Links, Quick Talk, Down. Each takes a quarter of the button area.
+  // 5 large essential targets: Up, Links, Quick Talk, More, Down. Each takes a fifth of the button area.
   // Ids must NOT start with "aac-" or "lnk-": those prefixes route a fire to a drawer tile.
   const BUTTONS = [
     { id: "up", label: "Up", glyph: "▲", hint: "Scroll up" },
@@ -321,18 +321,25 @@
         : this.isAacOpen ? (window.Drishti?.AAC_PHRASES || []) : BUTTONS;
 
       const groupEl = this.linkTiles ? this.linkGroup : this.isAacOpen ? this.aacGroup : this.navGroup;
-      const groupRect = groupEl?.getBoundingClientRect();
 
       return activeList.map((b) => ({
         id: b.id,
         action: b.id,
+        // per-tile dwell options (dwell.js), e.g. the slower Resume tile
+        exact: b.exact, pad: b.pad, startDelayMs: b.startDelayMs, dwellScale: b.dwellScale, maxDwellMs: b.maxDwellMs,
         getRect: () => {
           const btnObj = this.buttons.get(b.id);
           if (!btnObj?.el) return null;
           const r = btnObj.el.getBoundingClientRect();
+          // Measured now, not when the zones were built: after the window grows
+          // (maximize, F11, zoom out) a stale bottom edge hid the Down button from gaze.
+          const groupRect = groupEl?.getBoundingClientRect();
           // Expand horizontal hitbox to cover the right 35% of the screen (Fitts' Law) for Gaze
           // Safe reading area remains on the left 65% of the viewport
-          const triggerLeft = Math.min(r.left - 450, window.innerWidth * 0.65);
+          // Exactly the right 35% (README §6). It used to be min(button − 450 px, 65%), which
+          // in a narrow window reached 60% across: over the start page's clock and the
+          // study page's text column, so reading there could fill Up / Down.
+          const triggerLeft = Math.min(r.left, window.innerWidth * 0.65);
           return {
             left: triggerLeft,
             right: r.right,
@@ -495,6 +502,11 @@
 
     /** Open or close AAC phrase drawer. */
     setAacOpen(open) {
+      // Paused (More → Pause): only Resume works; Quick Talk mustn't take over the drawer.
+      if (open && window.Drishti?.paused) {
+        this.toast("⏸ Tara is paused — look at Resume first", 3000);
+        return;
+      }
       this.isAacOpen = !!open;
       if (this.isAacOpen && this.linkTiles) this._onLinksClosedByAac?.(); // one drawer at a time
       this._showGroup();
