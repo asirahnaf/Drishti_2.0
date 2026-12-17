@@ -78,10 +78,11 @@ flowchart TD
 
 ### 1. Multimodal Voice Navigation & Context-Aware Search ([`voice.js`](src/content/voice.js))
 - **Hands-Free Navigation:** Speak natural commands such as:
-  - *"Go to YouTube"*, *"Open Wikipedia"*, *"Go to Reddit"* (automatically adds TLDs and directs tabs).
+  - *"Go to YouTube"*, *"Open Wikipedia"*, *"Go to Reddit"*: known sites open directly; a name Tara doesn't know is searched on Google instead.
+  - *"New tab"* opens Tara's start page (where the sidebar and voice work).
   - *"Go back"*, *"Go forward"*, *"Scroll down"*, *"Scroll up"*, *"Scroll to top"*, *"Scroll to bottom"*.
 - **Intelligent Context-Aware Site Search:**
-  - When browsing sites like YouTube, Wikipedia, Amazon, or Reddit, saying *"Search interstellar"* dynamically queries that specific website's native search bar (e.g. typing directly into `input#search` on YouTube).
+  - When browsing sites like YouTube, Wikipedia, Amazon, or Reddit, saying *"Search interstellar"* opens that website's own search results page (e.g. YouTube's results for "interstellar").
   - On general web pages, automatically routes queries to Google Search.
 - **Accent & Phonetic Tolerance:**
   - Robust regex pattern matching with phonetic aliasing to reliably recognize speech variations and non-native accents (e.g., handles Edge transcribing *"show links"* as *"show lyncx"*, *"hints"*, *"numbers"*, or spoken digits *"one"* through *"fifty"*).
@@ -109,7 +110,7 @@ flowchart TD
   - Scans the visible viewport and overlays high-contrast yellow numbered badges (`[1]`, `[2]`, `[3]`, ...) over all visible links, buttons, and form inputs.
 - **Direct Speech or Shortcut Selection:**
   - Speak *"Click 4"* or simply *"4"* to simulate an authentic user click and automatically dismiss all active badges.
-  - Auto-hides after 12 seconds of inactivity or upon page scroll.
+  - Auto-hides after 16 seconds of inactivity or upon page scroll.
 
 ### 4. AAC Quick-Reply Speech Dock ([`aac.js`](src/content/aac.js), [`sidebar.js`](src/content/sidebar.js))
 - **Immediate Communication for Non-Verbal Users:**
@@ -133,6 +134,8 @@ flowchart TD
   - Displays a floating docked preview bar showing the transcribed message.
   - Features a **1.5-second SVG Circular Dwell Ring** on `[Confirm & Send]`.
   - Fixating gaze or hovering on the button fills the green dwell progress ring before submitting the form or pressing `Enter`, protecting motor-impaired users from premature accidental sends.
+  - **Sends from the right box:** the send button is looked for only in the text box's own form or the container around it, never anywhere on the page (a page-wide search could press X's *Repost* on a tweet above the reply box). *Repost*, *Share*, *Like* never count. If no send button is found it presses Enter, and the message says which it did.
+  - Clicking a search box while dictating stops dictation, so your next words don't go into the old box.
 
 ### 6. Big-Button Sidebar ([`sidebar.js`](src/content/sidebar.js))
 - Isolated in a shadow root on the right viewport edge.
@@ -143,7 +146,7 @@ flowchart TD
   - **`Links` (🔗):** Click links by gaze alone (see below).
   - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
   - **`More` (☰):** A drawer for things that used to need voice or a hand ([`more-menu.js`](src/content/more-menu.js)): **Back**, **Next tab**, **Close tab**, **Caregiver** (send this page to your caregiver on WhatsApp, same as the voice command), **Pause**, **Voice on/off**, **Eye mode / Head mode**, and **Exit full screen** (shown first, only while something is full screen). **Close** brings the big buttons back.
-    - **Pause** is for resting your eyes on the screen (a video, a long read): every tile stops reacting except one big **Resume** tile. Look at it to carry on.
+    - **Pause** is for resting your eyes on the screen (a video, a long read): every tile stops reacting except one big **Resume** tile. Look at it to carry on. Resume is deliberately hard to hit by accident (it sits where your eyes were): only the button itself counts, not the right third of the screen, its ring starts after 0.5 s of rest and takes twice the dwell time. Voice *"links"* / *"quick talk"* wait until you resume.
 - **Full screen keeps the sidebar:** a full-screen video or page used to hide Tara completely, and leaving full screen needs Esc. Now the sidebar moves inside the full-screen part (YouTube's player, for example) and moves back afterwards; **More → Exit full screen** leaves it. A bare video or embedded frame can't hold the sidebar, so while gaze is on, Tara leaves that kind of full screen at once rather than strand you in it.
 - **Links by gaze** ([`link-picker.js`](src/content/link-picker.js)): links are too small to dwell on directly with a webcam, so the **Links** button opens a drawer in two steps.
   1. **Area:** the screen is split into 4 bands, shaded on the page and labelled **A–D**; the sidebar shows one big tile per band that has links (e.g. *"A Top · 12"*). Dwell the band your link is in. With 5 or fewer links on screen this step is skipped.
@@ -167,9 +170,9 @@ flowchart TD
 - **Head Motion needs no calibration:** it starts at once; its accuracy check shows the pointer so you can steer it onto each dot.
 - **Quick touch-up** (say *"touch up"* or *"fix drift"*): 3 dots measure drift (for example after you sat lower). If all are off the same way, a shift fixes it, judged on held-out dots; if not, it offers the full calibration.
 - **Reused on the next page:** a calibration is saved in this browser and reused for up to 6 hours, as long as the browser window hasn't moved or changed size.
-- **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris.
+- **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris. If it hasn't started after 30 s (a slow permission prompt), Tara switches it off rather than leave it running unused; if you switch tabs while it starts, it stops and resumes when you come back.
 - Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
-- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*, *"continue"*), or with Space / Esc. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
+- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*), or with Space / Esc. On the card that offers a full calibration, *"continue"* / *"yes"* start it and *"close"* / *"not now"* skip it. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
 
 ### 8. Steady Pointer: Fixation Filter for Eye Gaze ([`gaze-filter.js`](src/content/gaze-filter.js)) and Accela Filter for Head Motion ([`content.js`](src/content/content.js))
 - **Why:** webcam gaze points jump 40–130 px from frame to frame even while the eyes are still (WebGazer's own Kalman filter is off). The Accela filter below treated any jump over 65 px as a real eye movement and followed it, so most of that noise reached the pointer.
@@ -180,10 +183,10 @@ flowchart TD
 - **Glides, doesn't teleport:** the filter decides *where* the pointer is; a glide ([`gaze-filter.js`](src/content/gaze-filter.js) `Glide`) animates it there on every screen refresh (not the ~30 fps camera), easing in with a 45 ms time constant: about 90% of the way in 0.1 s, landed within 2 px in about a quarter second. The drawn pointer and the dwell point both follow the glide, so what you see is what fills; passing over a button on the way can't fire it (a dwell takes 1 s). The first point, and the first after a pause, appear at once. In Edge, a 680 px jump now plays out over ~12 frames (largest single-frame step 139 px, shrinking each frame) instead of one.
 - **Shown and logged:** the tracking panel shows *"shake 78 → 4 px"* (before and after the filter); the tracking log adds `steady_px`, `fix_radius_px` and `noise_sigma_px` at the end of each row.
 - **Head Motion mode keeps the Accela filter** (head tracking is far less noisy):
-- **Continuous Non-Linear Power Gain:** Replaces stepped damping with a continuous velocity-coupled response curve:
-  $$\alpha = \alpha_{\min} + (\alpha_{\max} - \alpha_{\min}) \cdot \left(\frac{\text{dist} - D_{\text{deadband}}}{D_{\text{saccade}} - D_{\text{deadband}}}\right)^{1.5}$$
-  - **Stationary / Button Dwell ($\le 3.5\text{px}$):** Deadband freezes sensor noise and micro-tremors completely, preventing jitter and accidental dwell drops.
-  - **Saccadic Travel ($> 95\text{px}$):** Smoothing instantly scales to $\alpha = 0.85$ ($180\text{px}/\text{frame}$ slew cap), snapping directly to targets with zero lag.
+- **Continuous Linear Gain:** instead of stepped damping, the smoothing factor rises in a straight line with the distance the head pointer moved (constants in [`content.js`](src/content/content.js)):
+  $$\alpha = 0.38 + (0.92 - 0.38) \cdot \min\left(1, \frac{\text{dist} - 3}{65 - 3}\right)$$
+  - **Stationary / Button Dwell ($\le 3\text{px}$):** the deadband freezes sensor noise and micro-tremors, preventing jitter and accidental dwell drops.
+  - **Large moves ($\ge 65\text{px}$):** $\alpha = 0.92$, with a $240\text{px}/\text{frame}$ slew cap, so the pointer reaches the target with almost no lag.
 - **Strict Mouse Bounds:** Mouse pointer input enforces strict physical element boundaries, completely preventing accidental sidebar dwell fires during ordinary mouse use.
 - **Gaze Smoothing Setting (WebGazer ridge λ):** WebGazer maps 120 eye-image pixel values to screen x/y by ridge regression, and its built-in λ = 10⁻⁵ is effectively none. Say *"smoothing off / low / medium / high"*: λ becomes α × the mean diagonal of XᵀX (α = 0, 0.001, 0.01, 0.1), so the strength is the same whatever the calibration data's scale (a fixed λ such as 10⁻³ would do nothing against a diagonal of ~3·10⁶). Higher = steadier pointer, but too high pulls predictions off target. Default **off** until measured; takes effect at once on the same calibration; each accuracy result, the result card and both logs record the level ([`calibration.js`](src/content/calibration.js) `ridgeLambda`, [`frame.js`](src/gaze/frame.js)).
 - **Gaze Model Solved Once, Not Every Frame:** WebGazer re-solves its ridge regression (a 120 × 120 system, twice: x and y) on every camera frame, although the calibration samples change only when one is added; on the test laptop that was 40–48 ms of each ~200 ms tracker loop. Tara solves it once per change of the samples or smoothing level and reuses the weights ([`calibration.js`](src/content/calibration.js) `ridgeWeights`: WebGazer's own arithmetic in the same order, so predictions are bit-identical, checked by a unit test against the vendored solver).
@@ -205,15 +208,13 @@ flowchart TD
 - **Small by default:** a coloured dot in the bottom-left corner (● Good / ▲ Fair / ■ Poor). When a problem lasts 1.5 s, a **one-line note** slides in with what's wrong and what to do (*"Too dark — add light in front of you"*), and it leaves after 3 s of good tracking.
 - **Full card** only when you ask: **Alt + H**, voice *"show tracking"*, or the note's **Details** button. It shows head pose, distance (iris-based), sampling rate, light and **Smoothness**, plus the last *measured* error (never a live accuracy claim).
 - **Off:** voice *"hide tracking"* keeps even the note closed (only the dot stays), in every tab, until *"show tracking"*. Alt + H only opens and closes the full card.
-- **Smoothness / pointer noise:** the typical frame-to-frame step of the raw (unsmoothed) gaze pointer, computed as 1.2 × the median step so occasional small eye movements don't count as noise. In **head mode** the warning *"Pointer is noisy"* appears above 70 px. In **eye mode** it's graded on the pointer you actually see, **after** the steady-pointer filter (warning above 15 px, poor above 35 px; normally ≈ 4 px): the raw webcam eye signal is nearly always above 70 px, so grading the raw figure used to keep the card open all the time after calibration. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
+- **Smoothness / pointer noise:** the typical frame-to-frame step of the pointer, computed as 1.2 × the median step (steps of 250 px or more are eye movements and left out; this was 120 px, which hid part of a noisy webcam's jitter). The raw figure (`precision_px`) and the filtered one (`steady_px`) use exactly this same statistic, so *"shake 78 → 4 px"* compares like with like. In eye mode, nothing is graded until the filtered figure exists (about 10 filtered steps; not while the mouse is in use). In **head mode** the warning *"Pointer is noisy"* appears above 70 px. In **eye mode** it's graded on the pointer you actually see, **after** the steady-pointer filter (warning above 15 px, poor above 35 px; normally ≈ 4 px): the raw webcam eye signal is nearly always above 70 px, so grading the raw figure used to keep the card open all the time after calibration. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
-
----
 
 ### 12. Tara Start Page ([`start.html`](src/start/start.html), [`start.js`](src/start/start.js))
 The browser's own new-tab page can't run extensions, so a gaze-only user who opened the browser or a new tab had no sidebar. Tara replaces the new-tab page with its own (the browser opens it at startup too, unless set to reopen old tabs).
 - **The whole of Tara runs there:** the page loads the same scripts the extension adds to websites, so the sidebar, gaze, voice, dwell time and head sensitivity work as on any site. A test keeps its script list in step with `manifest.json`.
-- **Big tiles, opened by dwell** (gaze, head or mouse) or a click: **Search the web**, six favourite sites, **Quick Talk** and **Calibrate**. A green ring fills around a tile as you look at it; looking away cancels.
+- **Big tiles, opened by dwell** (gaze, head or mouse) or a click. For gaze only the tile itself counts (plus a small margin), and it wins over the sidebar's wide catch band, so looking at the clock or the tip line never fills a tile: **Search the web**, six favourite sites, **Quick Talk** and **Calibrate**. A green ring fills around a tile as you look at it; looking away cancels.
 - **Slower than the sidebar, on purpose:** the tiles sit right in the path the eyes take to the sidebar, and a new tab opens with the eyes in the middle of the screen. Testers found tiles opening before they could look away, so (`TILE_DWELL` in [`start.js`](src/start/start.js)):
   - for **1.5 s** after the page appears (opened, or switched back to) the tiles don't react at all;
   - a tile takes **twice your dwell time** (2 s at the default, at most 3 s); sidebar buttons keep the normal time;

@@ -220,6 +220,7 @@
     return tiles.filter((t) => tileEls.has(t.id)).map((t) => ({
       id: t.id,
       action: t.id,
+      exact: true, // gaze counts only inside the tile (dwell.js), not its whole column
       dwellScale: TILE_DWELL.dwellScale,
       maxDwellMs: TILE_DWELL.maxDwellMs,
       startDelayMs: TILE_DWELL.startDelayMs,

@@ -155,7 +155,11 @@
       this.el.hud.classList.toggle("on", this.visible);
       if (!on) {
         this.expanded = false;
-        this.el.hud.classList.remove("expanded");
+        this.el.hud.classList.remove("expanded", "compact");
+        // A new tracking session starts fresh: the 1.5 s "problem lasts" timer too.
+        this.level = null;
+        this.badSince = 0;
+        this.goodSince = 0;
       }
     }
 

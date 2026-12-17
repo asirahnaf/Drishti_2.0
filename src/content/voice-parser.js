@@ -142,9 +142,13 @@
       // Check the words as heard and with filler removed ("please close"): the filler
       // list drops words such as "now", which "not now" needs.
       const NOT_NOW = /^(?:not now|not yet|later|skip(?: it)?|cancel|no(?: thanks)?)$/;
-      const CLOSE = /^(?:close(?: it| this)?|ok(?:ay)?|done|continue|got it|dismiss|next|yes|go ahead)$/;
+      // "continue" / "yes" accept what the card offers; "close" / "ok" just close it (on the
+      // "calibrate now?" card that means NOT now: "close" used to start a calibration).
+      const CONTINUE = /^(?:continue|yes|go ahead|next|start(?: it)?)$/;
+      const CLOSE = /^(?:close(?: it| this)?|ok(?:ay)?|done|got it|dismiss)$/;
       const forms = [clean, stripFiller(clean)].map((t) => t.replace(/^(?:hey |ok |okay )?(?:tara|drishti) /, ""));
       if (forms.some((t) => NOT_NOW.test(t))) return { action: "card-not-now" };
+      if (forms.some((t) => CONTINUE.test(t))) return { action: "card-continue" };
       if (forms.some((t) => CLOSE.test(t))) return { action: "card-close" };
     }
 

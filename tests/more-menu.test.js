@@ -36,3 +36,9 @@ test("every tile id is handled by MoreMenu.fire, and content.js routes the mnu- 
   const content = fs.readFileSync(path.join(__dirname, "../src/content/content.js"), "utf8");
   assert.ok(content.includes('zone.id.startsWith("mnu-")'));
 });
+
+test("Resume is hard to fire by accident: its own button only, rest first, twice the dwell", () => {
+  const [r] = menuTiles({ paused: true });
+  assert.equal(r.id, "mnu-resume");
+  assert.deepEqual([r.exact, r.pad, r.startDelayMs, r.dwellScale], [true, 0, 500, 2]);
+});

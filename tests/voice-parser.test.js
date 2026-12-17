@@ -352,10 +352,13 @@ check([
 ]);
 
 // --- Calibration results card (cardMode) ----------------------------------------
-test("results card: short replies close it, 'not now' skips the offered calibration", () => {
+test("results card: short replies close it, 'continue' accepts, 'not now' skips the offered calibration", () => {
   const card = (t) => parseCommand(t, { cardMode: true });
-  for (const t of ["close", "Close it", "OK", "okay", "done", "continue", "got it", "yes", "please close", "hey tara close"]) {
+  for (const t of ["close", "Close it", "OK", "okay", "done", "got it", "please close", "hey tara close"]) {
     assert.deepEqual(card(t), { action: "card-close" }, t);
+  }
+  for (const t of ["continue", "yes", "go ahead", "next"]) {
+    assert.deepEqual(card(t), { action: "card-continue" }, t);
   }
   for (const t of ["not now", "later", "skip", "cancel", "no thanks", "not yet"]) {
     assert.deepEqual(card(t), { action: "card-not-now" }, t);
