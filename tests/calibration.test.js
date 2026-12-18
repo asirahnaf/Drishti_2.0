@@ -377,10 +377,10 @@ test("ridgeWeights: solves a small exact system", () => {
   assert.deepEqual(w, [2, 3]);
 });
 
-test("accuracy CSV: smoothing column at the end", () => {
+test("accuracy CSV: smoothing column after the original ones (old logs still parse)", () => {
   const rep = C.validationReport([dot(50, 31), dot(40, 30), dot(60, 29), dot(55, 30), dot(45, 28)], { distanceCm: 55 });
   const cols = C.validationCsvHeader().split(",");
-  assert.equal(cols[cols.length - 1], "smoothing");
+  assert.equal(cols.indexOf("smoothing"), cols.indexOf("sample_hz") + 1);
   const cells = C.validationCsvRow(rep, { mode: "gaze", kind: "check", runId: "r2", smoothing: "medium" }).split(",");
   assert.equal(cells.length, cols.length);
   assert.equal(cells[cols.indexOf("smoothing")], "medium");
@@ -415,3 +415,54 @@ test("accuracy CSV: smoothing column at the end", () => {
     assert.equal(C.headSensitivityLabel("very-high"), "Very high");
   });
 }
+
+// --- Bottom of the screen unreachable (18 Dec): the blink test refused every frame on
+// the bottom calibration dots for some people (looking down lowers the lids, from a
+// camera above the screen the eyes look half closed), so the model never learned there.
+test("blink test: from the person's own open eyes, not one fixed line", () => {
+  // Nothing measured yet → the old fixed values.
+  assert.equal(C.blinkThreshold(null, false), 0.125);
+  assert.equal(C.blinkThreshold(null, true), 0.06);
+  // Narrow eyes (open 0.20): looking down at 0.11 used to count as a blink; now it doesn't.
+  assert.ok(0.11 >= C.blinkThreshold(0.2, false));
+  // A real blink (lids nearly touching) is still refused, strict and relaxed.
+  assert.ok(0.03 < C.blinkThreshold(0.2, false));
+  assert.ok(0.03 < C.blinkThreshold(0.2, true));
+  // Wide eyes never get a stricter line than before.
+  assert.equal(C.blinkThreshold(0.5, false), 0.125);
+  assert.equal(C.blinkThreshold(0.5, true), 0.06);
+  // Relaxed (after a few seconds on a dot) only refuses nearly closed eyes.
+  assert.ok(C.blinkThreshold(0.3, true) < C.blinkThreshold(0.3, false));
+});
+
+test("median ignores non-numbers", () => {
+  assert.equal(C.median([0.3, NaN, 0.1, 0.2]), 0.2);
+  assert.equal(C.median([0.1, 0.2, 0.3, 0.4]), 0.25);
+  assert.equal(C.median([]), null);
+});
+
+test("calibration dots short of samples are found and named by screen area", () => {
+  const counts = [12, 12, 0, 12, 12, 12, 12, 3, 5]; // the bottom row (dots 3, 8, 9) starved
+  const low = C.lowSampleDots(counts);
+  assert.deepEqual(low, [2, 7, 8]);
+  assert.equal(C.missedAreaText(low), "the bottom of the screen");
+  assert.equal(C.calibDotArea(7), "bottom-left");
+  assert.equal(C.calibDotArea(0), "centre");
+  assert.equal(C.missedAreaText([5]), "the top of the screen");
+  assert.equal(C.missedAreaText([0, 6]), "the centre and top-right areas");
+  assert.deepEqual(C.lowSampleDots([12, 12, 12, 12, 12, 12, 12, 12, 12]), []);
+});
+
+test("accuracy CSV: calibration dot counts, short dots and open-eye ratio at the end", () => {
+  const rep = C.validationReport([dot(50, 31), dot(40, 30), dot(60, 29), dot(55, 30), dot(45, 28)], { distanceCm: 55 });
+  const cols = C.validationCsvHeader().split(",");
+  assert.deepEqual(cols.slice(-3), ["calib_dot_n", "calib_low_dots", "open_eye_ratio"]);
+  const cells = C.validationCsvRow(rep, { mode: "gaze", kind: "calibration", calibDots: [12, 12, 0, 12, 12, 12, 12, 3, 5], lowDots: [2, 7, 8], openEyeRatio: 0.21234 }).split(",");
+  assert.equal(cells.length, cols.length);
+  assert.equal(cells[cols.indexOf("calib_dot_n")], "12 12 0 12 12 12 12 3 5");
+  assert.equal(cells[cols.indexOf("calib_low_dots")], "3 8 9");
+  assert.equal(cells[cols.indexOf("open_eye_ratio")], "0.212");
+  const plain = C.validationCsvRow(rep, { mode: "gaze", kind: "check" }).split(",");
+  assert.equal(plain.length, cols.length);
+  assert.equal(plain[cols.indexOf("calib_dot_n")], "");
+});

@@ -39,6 +39,57 @@
 
   const SETTLE_MS = 450; // dot appears → eye travels + settles before recording
   const STRICT_MS = 3000; // after this, a dot accepts any open-eyed frame (tremor, nystagmus)
+
+  // "Are the eyes open?" while recording a calibration dot. The test is the eye aspect
+  // ratio (lid gap ÷ eye width). A fixed 0.125 rejected every frame on the BOTTOM dots
+  // for some people: with the webcam above the screen, looking down lowers the upper
+  // lids and from the camera the eyes look half closed (worse with glasses). Those dots
+  // then got no samples, and the model could never point below the middle of the
+  // screen. So the line is set from the person's own open eyes (measured on the centre
+  // dot): a blink is a drop to well under that, and after STRICT_MS only nearly closed
+  // eyes are refused. With nothing measured yet, the old fixed values are used.
+  const BLINK_LIMITS = {
+    strict: { ratio: 0.4, min: 0.05, max: 0.125 },
+    relaxed: { ratio: 0.25, min: 0.04, max: 0.06 },
+  };
+  function blinkThreshold(openRef, relaxed = false) {
+    const L = relaxed ? BLINK_LIMITS.relaxed : BLINK_LIMITS.strict;
+    if (!Number.isFinite(openRef) || openRef <= 0) return L.max;
+    return Math.max(L.min, Math.min(L.max, openRef * L.ratio));
+  }
+  function median(values) {
+    const s = (values || []).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!s.length) return null;
+    const mid = s.length >> 1;
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  // A calibration dot that ends with fewer samples than this taught the model little or
+  // nothing about that part of the screen: it is retried once, and if it is still short
+  // the calibration says which area it missed and is not saved for other pages.
+  const MIN_CALIB_DOT_SAMPLES = 6;
+  function lowSampleDots(counts, min = MIN_CALIB_DOT_SAMPLES) {
+    const out = [];
+    (counts || []).forEach((n, i) => { if (!(n >= min)) out.push(i); });
+    return out;
+  }
+  /** Plain name of the screen area of calibration dot i ("bottom-left", "centre", …). */
+  function calibDotArea(i, points = CALIB_POINTS) {
+    const p = points[i];
+    if (!p) return "";
+    const v = p.y < 0.34 ? "top" : p.y > 0.66 ? "bottom" : "";
+    const h = p.x < 0.34 ? "left" : p.x > 0.66 ? "right" : "";
+    return v && h ? `${v}-${h}` : v || h || "centre";
+  }
+  /** "the bottom of the screen" when every missed dot shares an edge, else a list. */
+  function missedAreaText(idxs, points = CALIB_POINTS) {
+    const names = [...new Set((idxs || []).map((i) => calibDotArea(i, points)).filter(Boolean))];
+    if (!names.length) return "";
+    for (const edge of ["bottom", "top", "left", "right"]) {
+      if (names.every((n) => n.split("-").includes(edge))) return `the ${edge} of the screen`;
+    }
+    return names.length === 1 ? `the ${names[0]}` : `the ${names.slice(0, -1).join(", ")} and ${names.at(-1)} areas`;
+  }
   const VALIDATE_SETTLE_MS = 500;
   // Each validation dot records for at least VALIDATE_COLLECT_MS, then keeps going
   // until it has VALIDATE_TARGET_SAMPLES or reaches VALIDATE_MAX_COLLECT_MS. A slow
@@ -237,6 +288,10 @@
     ...DOT_COLS("px"), ...DOT_COLS("n"),
     "uncertainty_px", "uncertainty_deg", "reliable_dots", "sample_hz",
     "smoothing", // plan item G: which smoothing level the run used (added at the end: old logs still parse)
+    // Calibration only (added at the end): samples recorded on each of the 9 calibration
+    // dots (space-separated, in CALIB_POINTS order), the dots still short of samples, and
+    // the person's open-eye ratio that the blink test was set from.
+    "calib_dot_n", "calib_low_dots", "open_eye_ratio",
   ];
   function validationCsvHeader() {
     return VALIDATION_CSV_COLUMNS.join(",");
@@ -246,7 +301,7 @@
    * @param {string} o.kind "calibration" | "calibration-pre-redo" | "check"
    * @param {{kind:string, id?:number, ageMin?:number}} [o.calibSource] fresh | restored | none
    */
-  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null, smoothing = "" } = {}) {
+  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null, smoothing = "", calibDots = null, lowDots = null, openEyeRatio = null } = {}) {
     const v = (x) => (x == null ? "" : x);
     const per = [0, 1, 2, 3, 4].map((i) => rep.perDot?.[i]);
     return [
@@ -259,6 +314,9 @@
       ...per.map((d) => v(d?.accuracyPx)), ...per.map((d) => (d ? d.n : 0)),
       v(rep.uncertaintyPx), v(rep.uncertaintyDeg), v(rep.reliableDots), v(rep.sampleHz),
       smoothing || "",
+      Array.isArray(calibDots) ? calibDots.join(" ") : "",
+      Array.isArray(lowDots) ? lowDots.map((i) => i + 1).join(" ") : "",
+      Number.isFinite(openEyeRatio) ? Math.round(openEyeRatio * 1000) / 1000 : "",
     ].join(",");
   }
 
@@ -416,6 +474,7 @@
 
   const api = {
     CALIB_POINTS, VALIDATION_POINTS, DATA_WINDOW, SAMPLES_PER_POINT, MAX_REDO_POINTS,
+    BLINK_LIMITS, blinkThreshold, median, MIN_CALIB_DOT_SAMPLES, lowSampleDots, calibDotArea, missedAreaText,
     SETTLE_MS, STRICT_MS, VALIDATE_SETTLE_MS, VALIDATE_COLLECT_MS, HEAD_VALIDATE_SETTLE_MS,
     VALIDATE_TARGET_SAMPLES, VALIDATE_MAX_COLLECT_MS, MIN_DOT_SAMPLES, MAX_UNCERTAINTY_DEG,
     STORE_VERSION, MAX_AGE_MS, PX_PER_CM, DEFAULT_DISTANCE_CM, GRADE_DEG, MIN_VALID_DOTS, VALIDATION_JITTER,
