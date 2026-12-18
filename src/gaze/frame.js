@@ -290,6 +290,9 @@
   let prevHead = null;
   let prevIris = null;
   let calibPt = null; // { x, y, target, n, startedAt, relaxed } for the active dot
+  // The person's open-eye ratio (median on the first dot of a calibration, the centre):
+  // the blink test is set from it (calibration.js blinkThreshold).
+  let openEyeRef = null;
 
   /**
    * Is the user holding a steady fixation right now? Call once per camera frame.
@@ -311,7 +314,9 @@
     const leftW = Math.hypot(p33[0] - p133[0], p33[1] - p133[1]) || 1;
     const rightH = Math.hypot(p386[0] - p374[0], p386[1] - p374[1]);
     const rightW = Math.hypot(p263[0] - p362[0], p263[1] - p362[1]) || 1;
-    if ((leftH / leftW + rightH / rightW) / 2 < 0.125) return { ok: false, reason: "blink" };
+    const ear = (leftH / leftW + rightH / rightW) / 2;
+    const closedBelow = CAL?.blinkThreshold ? CAL.blinkThreshold(openEyeRef, !strict) : 0.125;
+    if (ear < closedBelow) return { ok: false, reason: "blink", ear };
 
     // 2. Head still: nose-bridge movement since the last frame (video pixels).
     //    With no previous frame to compare against, steadiness is unknown, not proven.
@@ -339,17 +344,18 @@
       irisLimit = 2.5;
     }
 
-    if (!strict) return { ok: true, reason: "relaxed" };
-    if (!hadReference) return { ok: false, reason: "settling" };
-    if (headDelta > 4.5) return { ok: false, reason: "head-moving" };
-    if (irisDelta > irisLimit) return { ok: false, reason: "eyes-moving" };
-    return { ok: true, reason: "steady" };
+    if (!strict) return { ok: true, reason: "relaxed", ear };
+    if (!hadReference) return { ok: false, reason: "settling", ear };
+    if (headDelta > 4.5) return { ok: false, reason: "head-moving", ear };
+    if (irisDelta > irisLimit) return { ok: false, reason: "eyes-moving", ear };
+    return { ok: true, reason: "steady", ear };
   }
 
   /** Start recording samples for one dot (viewport px). */
   function startCalibPoint(x, y, target) {
     if (!wg || !running || !isCalibrating || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    calibPt = { x, y, target: Math.max(1, Math.min(40, target | 0)), n: 0, startedAt: performance.now(), relaxed: false };
+    calibPt = { x, y, target: Math.max(1, Math.min(40, target | 0)), n: 0, startedAt: performance.now(), relaxed: false,
+      measureOpen: openEyeRef == null, ears: [] };
     prevHead = null;
     prevIris = null;
   }
@@ -360,6 +366,7 @@
     if (!p) return;
     const relaxed = p.relaxed || performance.now() - p.startedAt > (CAL?.STRICT_MS || 3000);
     const fx = checkFixation(!relaxed);
+    if (p.measureOpen && Number.isFinite(fx.ear)) p.ears.push(fx.ear);
     if (fx.ok) {
       try {
         // Pairs THIS frame's eye features with the dot. WebGazer silently skips the
@@ -374,8 +381,16 @@
     post({ evt: "calibProgress", n: p.n, target: p.target, ok: fx.ok, reason: fx.reason, relaxed });
     if (p.n >= p.target) {
       calibPt = null;
-      post({ evt: "calibPointDone", n: p.n });
+      settleOpenEyeRef(p);
+      post({ evt: "calibPointDone", n: p.n, openEyeRatio: openEyeRef });
     }
+  }
+
+  /** After the first dot: the median open-eye ratio becomes the blink test's reference. */
+  function settleOpenEyeRef(p) {
+    if (!p?.measureOpen || openEyeRef != null || p.ears.length < 5) return;
+    const m = CAL?.median ? CAL.median(p.ears) : null;
+    if (Number.isFinite(m) && m > 0) openEyeRef = m;
   }
 
   let calibGen = 0; // bumped by calibration start / stop: invalidates in-flight restores
@@ -385,6 +400,7 @@
     console.info("[Drishti/frame] Calibration started: clearing old regression data");
     isCalibrating = true;
     calibPt = null;
+    openEyeRef = null; // measured again on this calibration's first dot
     resetQualityBaseline(); // the pose held during calibration becomes the new baseline
     resetSteadiness();
     prevHead = null;
@@ -1380,7 +1396,7 @@
       case "calibStart":    onCalibStart(); break;
       case "calibPoint":    startCalibPoint(d.x, d.y, d.target); break;
       case "calibRelax":    if (calibPt) calibPt.relaxed = true; break;
-      case "calibPointStop": calibPt = null; break;
+      case "calibPointStop": settleOpenEyeRef(calibPt); calibPt = null; break;
       case "calibEnd":      onCalibEnd(); break;
       case "calibSave":     saveCalibration(d.validation, d.id); break;
       case "calibRestore":  restoreCalibration(d.reqId); break;

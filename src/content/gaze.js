@@ -812,7 +812,10 @@
         this._calibLastN = 0;
         this._calibAbort = () => finish(-1); // cancel → finish now (then rejects: session gone)
         this._onCalibProgress = (d) => {
-          if (d.evt === "calibPointDone") return finish(d.n);
+          if (d.evt === "calibPointDone") {
+            if (Number.isFinite(d.openEyeRatio)) this._openEyeRatio = d.openEyeRatio;
+            return finish(d.n);
+          }
           this._calibLastN = d.n;
           ui.setRing(d.n / d.target);
           ui.mode(d.ok ? "record" : "hold");
@@ -906,7 +909,7 @@
      * how many samples/dots it is based on, which calibration was tested, and the
      * assumptions behind the degree figure.
      */
-    _showResult(ui, v, { mode, calibSource, previous = null }) {
+    _showResult(ui, v, { mode, calibSource, previous = null, missed = "" }) {
       const rep = v.rep;
       const fmt = (px, deg) => (px == null ? "?" : `${px} px (≈ ${deg ?? "?"}°)`);
       const title = {
@@ -950,7 +953,14 @@
         ui.card.appendChild(el);
         return el;
       };
-      add("title", title);
+      // A calibration that got too few samples on part of the screen can't point there,
+      // whatever the average error says: say so first.
+      add("title", missed ? `⚠️ Calibration missed ${missed}` : title);
+      if (missed) {
+        add("small", `Too few samples on the dots at ${missed}, even after a second try, so the pointer may not reach there. `
+          + "Your eyes may look closed to the camera when you look there (the camera is above the screen; glasses make it worse). "
+          + "Tilt the screen back a little or sit a bit higher, then say “calibrate”. Not saved for other pages.");
+      }
       const pm = rep.uncertaintyPx != null ? ` ± ${rep.uncertaintyPx} px` : "";
       add("big", `${fmt(rep.accuracyPx, rep.accuracyDeg)}${pm} off target`);
       if (previous) add("small", `Before improving the weak area: ${fmt(previous.accuracyPx, previous.accuracyDeg)}`);
@@ -1020,6 +1030,7 @@
       this.modelEpoch++;
       this.lastAccuracy = null;
       this._isCalibrating = true;
+      this._openEyeRatio = null; // reported by the frame after the first dot
       this._post("preview", { on: true });
       this._post("calibStart");
       this._bindCalibKeys(() => this._cancelCalibration());
@@ -1027,32 +1038,44 @@
       try {
         await this._wait(session, 400);
         const order = CAL.CALIB_POINTS.map((_, i) => i);
+        const dotN = order.map(() => 0); // samples actually recorded on each dot
         for (let k = 0; k < order.length; k++) {
-          await this._calibrateDot(session, ui, order[k], { pos: k + 1, of: order.length }, "Calibration dot");
+          dotN[order[k]] += await this._calibrateDot(session, ui, order[k], { pos: k + 1, of: order.length }, "Calibration dot");
         }
+        // A dot that got (almost) no samples taught the model nothing about that part of
+        // the screen (e.g. the bottom row, when looking down made the eyes look closed):
+        // the pointer could then never get there. Try those dots once more.
+        const retry = CAL.lowSampleDots(dotN);
+        for (let k = 0; k < retry.length; k++) {
+          dotN[retry[k]] += await this._calibrateDot(session, ui, retry[k], { pos: k + 1, of: retry.length }, "Trying that area again — dot");
+        }
+        const dotInfo = () => ({ calibDots: dotN.slice(), lowDots: CAL.lowSampleDots(dotN), openEyeRatio: this._openEyeRatio });
 
         let v = await this._runValidation(session, ui, { showCursor: false });
         let redone = false, previous = null;
         const redo = CAL.redoTargets(v.rep.badDots, v.plan);
         if (redo.length) { // any weak area, even when the average looks fine
           // The weaker first pass is logged too, so the improvement is on record.
-          this._emitValidation(v, { mode: "gaze", kind: "calibration-pre-redo", redone: false, calibSource: fresh });
+          this._emitValidation(v, { mode: "gaze", kind: "calibration-pre-redo", redone: false, calibSource: fresh, ...dotInfo() });
           previous = v.rep;
           redone = true;
           for (let k = 0; k < redo.length; k++) {
-            await this._calibrateDot(session, ui, redo[k], { pos: k + 1, of: redo.length }, "Improving weak area — dot");
+            dotN[redo[k]] += await this._calibrateDot(session, ui, redo[k], { pos: k + 1, of: redo.length }, "Improving weak area — dot");
           }
           v = await this._runValidation(session, ui, { showCursor: false });
         }
 
         this.calibSource = fresh;
         this._post("calibEnd"); // commits the HUD baseline before saving
-        // Only a validated calibration is saved for reuse on other pages.
-        const usable = v.rep.grade !== "incomplete";
+        // Only a validated calibration that covered the whole screen is saved for reuse
+        // on other pages (one that missed an area would carry that gap for hours).
+        const info = dotInfo();
+        const missed = info.lowDots.length ? CAL.missedAreaText(info.lowDots) : "";
+        const usable = v.rep.grade !== "incomplete" && !missed;
         if (usable) this._post("calibSave", { validation: v.rep, id: calibId });
         this._post("preview", { on: false });
-        this._showResult(ui, v, { mode: "gaze", calibSource: fresh, previous });
-        this._emitValidation(v, { mode: "gaze", kind: "calibration", redone, calibSource: fresh });
+        this._showResult(ui, v, { mode: "gaze", calibSource: fresh, previous, missed });
+        this._emitValidation(v, { mode: "gaze", kind: "calibration", redone, calibSource: fresh, ...info });
         await this._wait(session, RESULT_MS);
 
         this._calibSession = null;
@@ -1060,6 +1083,7 @@
         this._removeOverlay();
         this.onCalibComplete();
         this.toast(usable ? "Gaze ready — look at a button to activate it"
+          : missed ? `Calibration missed ${missed} (not saved) — tilt the screen back a little, then say \u201ccalibrate\u201d`
           : "Calibration incomplete (not saved) — check the camera can see you, then say \u201ccalibrate\u201d", usable ? 3500 : 6000);
         return v.rep;
       } catch (err) {

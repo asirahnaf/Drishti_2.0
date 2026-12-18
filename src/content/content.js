@@ -1113,6 +1113,7 @@
             validationLog.push(cal.validationCsvRow(rep, {
               mode: info.mode, redone: info.redone, kind: info.kind, runId: info.runId,
               calibSource: info.calibSource, recenter: info.recenter, smoothing: info.smoothing,
+              calibDots: info.calibDots, lowDots: info.lowDots, openEyeRatio: info.openEyeRatio,
             }));
             validationSamples.push({ runId: info.runId, rows: cal.sampleCsvRows(info.runId, info.raw || [], {
               viewportW: info.viewport?.w, viewportH: info.viewport?.h,
