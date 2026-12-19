@@ -16,13 +16,13 @@ The diagram below maps the runtime multimodal flow and currently implemented com
 flowchart TD
     subgraph Inputs ["Input Layer"]
         Mouse["🖱️ Mouse Fallback<br/>(Pointer move)"]
-        Gaze["👁️ Gaze Tracking<br/>WebGazer + FaceMesh iframe<br/>(300-slot buffer · Accela filtered)"]
+        Gaze["👁️ Gaze Tracking<br/>WebGazer + FaceMesh iframe<br/>(150-sample window · fixation filter; Accela for head mode)"]
         Voice["🎙️ Voice Commands<br/>Web Speech API<br/>(Phonetic Parser · Multi-tab Sync)"]
         AudioFilter["🧠 Neural Noise Filter<br/>RNNoise WASM + Decibel Gate<br/>(Local 48kHz VAD · Hum & Chatter Block)"]
     end
 
     subgraph Interactive ["Interactive Engines"]
-        Dwell["Dwell State Machine<br/>IDLE → HOVER → CONFIRM → FIRE<br/>(35% screen acquisition · 1D Voronoi)"]
+        Dwell["Dwell State Machine<br/>IDLE → HOVER → fire → COOLDOWN<br/>(35% screen acquisition · 1D Voronoi)"]
         Sidebar["Shadow-DOM Sidebar<br/>Toggles + Utility Buttons<br/>Up · Links · Quick Talk · More · Down"]
         Hints["Numbered Link Hints<br/>Vimium-style high-contrast badges<br/>([1], [2], [3]... overlay)"]
         AAC["AAC Quick Talk Dock<br/>6 dwellable emergency/social tiles<br/>(Yes · No · Water · Help · Thanks)"]
@@ -35,7 +35,7 @@ flowchart TD
         Read["Read Aloud TTS (🔊)"]
         Like["Like Current Item (voice)"]
         Screenshot["Screenshot Download (voice)"]
-        SiteSearch["Context-Aware Site Search<br/>(YouTube · Wikipedia · Reddit · Google)"]
+        SiteSearch["Context-Aware Site Search<br/>(YouTube · Wikipedia · Amazon · Reddit · GitHub · X · Google…)"]
         WebNav["Tab Navigation<br/>(Go to URL · Back · Forward)"]
         ClickHint["Simulate Click on Badge #"]
         SpeakAAC["Laptop Speaker Voice Announcement<br/>+ Active Chat Box Injection"]
@@ -82,8 +82,8 @@ flowchart TD
   - *"New tab"* opens Tara's start page (where the sidebar and voice work).
   - *"Go back"*, *"Go forward"*, *"Scroll down"*, *"Scroll up"*, *"Scroll to top"*, *"Scroll to bottom"*.
 - **Intelligent Context-Aware Site Search:**
-  - When browsing sites like YouTube, Wikipedia, Amazon, or Reddit, saying *"Search interstellar"* opens that website's own search results page (e.g. YouTube's results for "interstellar").
-  - On general web pages, automatically routes queries to Google Search.
+  - On YouTube, Wikipedia, Google, Amazon, Reddit, GitHub, Bing, DuckDuckGo and X, saying *"Search interstellar"* opens that website's own search results page (e.g. YouTube's results for "interstellar").
+  - On other sites Tara types the query into the page's own search box if it has one; otherwise it searches Google.
 - **Accent & Phonetic Tolerance:**
   - Robust regex pattern matching with phonetic aliasing to reliably recognize speech variations and non-native accents (e.g., handles Edge transcribing *"show links"* as *"show lyncx"*, *"hints"*, *"numbers"*, or spoken digits *"one"* through *"fifty"*).
 - **Microphone Allowed Once, Not Per Website:** Speech recognition runs in Tara's own extension frame (the same one as the camera), so Edge asks for the microphone **once, for Tara**, and every website after that works without a prompt. On the rare site whose policy blocks microphones in embedded frames, Tara listens through the page instead (that site asks once) and says so. If the microphone was refused for Tara, a message explains where to allow it (Edge: Settings → Cookies and site permissions → Microphone).
@@ -110,18 +110,18 @@ flowchart TD
   - Scans the visible viewport and overlays high-contrast yellow numbered badges (`[1]`, `[2]`, `[3]`, ...) over all visible links, buttons, and form inputs.
 - **Direct Speech or Shortcut Selection:**
   - Speak *"Click 4"* or simply *"4"* to simulate an authentic user click and automatically dismiss all active badges.
-  - Auto-hides after 16 seconds of inactivity or upon page scroll.
+  - Auto-hides after 16 seconds, or when you say *"hide links"*.
 
 ### 4. AAC Quick-Reply Speech Dock ([`aac.js`](src/content/aac.js), [`sidebar.js`](src/content/sidebar.js))
 - **Immediate Communication for Non-Verbal Users:**
   - Dwell on the big sidebar **`Quick Talk`** button, press `Alt + A`, or say *"Quick talk"* to open an Augmentative and Alternative Communication (AAC) speech drawer.
   - Provides 6 ultra-large, high-contrast dwellable phrase buttons:
-    - **`Yes` (✅)**
-    - **`No` (❌)**
+    - **`Yes` (✓)**
+    - **`No` (✕)**
     - **`Water` (💧)**
     - **`Help!` (🚨)**
     - **`Thanks` (🙏)**
-    - **`Back` (↩️)**
+    - **`Back` (🔙)**
 - **Dual Output Action:**
   1. Immediately announces the phrase aloud at 100% volume through device speakers using browser-native `SpeechSynthesis`.
   2. Automatically inserts the phrase into any active chat input or message composer (e.g., Discord, WhatsApp Web, Slack, Messenger).
@@ -144,7 +144,7 @@ flowchart TD
 - 5 primary utility targets (each occupying a fifth of the sidebar's button area):
   - **`Up` (▲) / `Down` (▼):** Smooth scroll by 80% of a screen (**reversing halves the step**, e.g. Down then Up moves 40%, then 20%…, never below 10%, back to 80% after a 5 s pause, so something one full step jumps over can always be brought into view), of **the part of the page you last looked at** ([`scroll.js`](src/content/scroll.js)). In WhatsApp Web, Gmail, Facebook chats and most web apps the window itself doesn't scroll, a panel inside it does (the chat list, the messages): Tara scrolls the panel under the last point you looked at before your eyes went to the sidebar, else the page, else the biggest panel on screen that can still move. Voice *"scroll down"* / *"scroll up"* works the same way.
   - **`Links` (🔗):** Click links by gaze alone (see below).
-  - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Close** tile brings these buttons back.
+  - **`Quick Talk` (🗣️):** Opens the AAC phrase drawer (see §4); its **Back** tile brings these buttons back.
   - **`More` (☰):** A drawer for things that used to need voice or a hand ([`more-menu.js`](src/content/more-menu.js)): **Back**, **Next tab**, **Close tab**, **Caregiver** (send this page to your caregiver on WhatsApp, same as the voice command), **Pause**, **Voice on/off**, **Eye mode / Head mode**, and **Exit full screen** (shown first, only while something is full screen). **Close** brings the big buttons back.
     - **Pause** is for resting your eyes on the screen (a video, a long read): every tile stops reacting except one big **Resume** tile. Look at it to carry on. Resume is deliberately hard to hit by accident (it sits where your eyes were): only the button itself counts, not the right third of the screen, its ring starts after 0.5 s of rest and takes twice the dwell time. Voice *"links"* / *"quick talk"* wait until you resume.
 - **Full screen keeps the sidebar:** a full-screen video or page used to hide Tara completely, and leaving full screen needs Esc. Now the sidebar moves inside the full-screen part (YouTube's player, for example) and moves back afterwards; **More → Exit full screen** leaves it. A bare video or embedded frame can't hold the sidebar, so while gaze is on, Tara leaves that kind of full screen at once rather than strand you in it.
@@ -174,7 +174,7 @@ flowchart TD
 - **Reused on the next page:** a calibration is saved in this browser and reused for up to 6 hours, as long as the browser window hasn't moved or changed size.
 - **Camera:** asks for 1280 × 720 (at least 640 × 480) for more pixels on the iris. If it hasn't started after 30 s (a slow permission prompt), Tara switches it off rather than leave it running unused; if you switch tabs while it starts, it stops and resumes when you come back.
 - Every run can be saved with *"save tracking log"* (`tara-accuracy-*.csv`, `tara-samples-*.csv`).
-- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*), or with Space / Esc. On the card that offers a full calibration, *"continue"* / *"yes"* start it and *"close"* / *"not now"* skip it. A shrinking bar shows that it also closes by itself after 8 seconds. When a touch-up can't fix the drift and offers a full calibration, a **Not now** button (or *"not now"* / *"cancel"*) skips it.
+- **Results Card Closes Hands-Free:** After calibration, an accuracy check or a touch-up, the results card has a big **Close** button that fires by dwelling on it (gaze or mouse, same dwell time as the sidebar), by click, by voice (*"close"*, *"OK"*, *"done"*), or with Space / Esc. On the card that offers a full calibration, *"continue"* / *"yes"* start it and *"close"* / *"not now"* skip it. A shrinking bar shows that it also closes by itself after 8 seconds. One card is different: when a touch-up can't fix the drift, the card offering a full calibration has **Not now** and **Continue** buttons instead, and when its 8-second bar runs out the **calibration starts by itself**. *"Not now"* / *"cancel"* / *"close"*, the Not now button or Esc skip it.
 
 ### 8. Steady Pointer: Fixation Filter for Eye Gaze ([`gaze-filter.js`](src/content/gaze-filter.js)) and Accela Filter for Head Motion ([`content.js`](src/content/content.js))
 - **Why:** webcam gaze points jump 40–130 px from frame to frame even while the eyes are still (WebGazer's own Kalman filter is off). The Accela filter below treated any jump over 65 px as a real eye movement and followed it, so most of that noise reached the pointer.
@@ -267,6 +267,16 @@ Tara runs on Chromium-based browsers: Chrome, Edge, and Brave.
    - *"Copy link"* or *"Send to caregiver"* → copies the link, or opens WhatsApp with it.
 4. **AAC Quick Talk:** Dwell on the big **"Quick Talk"** button (gaze or mouse pointer), press `Alt + A`, or say *"Quick talk"* to open the phrase drawer and dwell on any phrase to speak it aloud.
 
+### Glasses and lighting
+Eye Gaze reads your pupils from the webcam image, so light reflected in glasses (a white page shows up as a bright patch on the lens) makes the pointer shakier, and it changes from page to page: a calibration made on a dark page can drift on a white one. Tara warns when one eye can't be seen (*"check glasses glare or hair"*), but it can't remove a reflection. What helps:
+
+1. **Use Head Motion** (`Alt + M`, or **More → Head mode**): it follows your face, not your pupils, so reflections barely matter. With glasses this is usually the steadier choice.
+2. **Tilt the screen back a little**, or let the glasses sit slightly lower: the reflection moves off the pupil in the camera's view. This also helps the camera see your eyes when you look at the bottom of the screen.
+3. **Screen dimmer, room brighter:** lower the screen brightness and turn on the room light, placed in front of you or to the side, never behind you or right above the screen.
+4. **Calibrate on the kind of page you'll use** (say *"calibrate"* there), and say *"touch up"* if the pointer drifts after switching between dark and white pages.
+5. Anti-reflective lenses remove most of it.
+6. If the calibration card says it **missed part of the screen** (often the bottom), tilt the screen back a little or sit a bit higher and calibrate again.
+
 ---
 
 ## Project Structure
@@ -313,7 +323,7 @@ src/
 └── vendor/
     ├── mediapipe/face_mesh/      Bundled FaceMesh solution assets & WASM
     ├── rnnoise/                  Bundled RNNoise WASM noise suppressor
-    └── webgazer.js               Bundled WebGazer library (patched with 300-slot data window)
+    └── webgazer.js               Bundled WebGazer library (its sample window, 300 by default, is set to 150 by Tara: DATA_WINDOW in calibration.js)
 tests/                            Node unit & security tests (`npm test`)
 tools/
 └── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
