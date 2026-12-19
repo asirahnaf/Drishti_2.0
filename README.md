@@ -213,7 +213,14 @@ flowchart TD
 - **Smoothness / pointer noise:** the typical frame-to-frame step of the pointer, computed as 1.2 × the median step (steps of 250 px or more are eye movements and left out; this was 120 px, which hid part of a noisy webcam's jitter). The raw figure (`precision_px`) and the filtered one (`steady_px`) use exactly this same statistic, so *"shake 78 → 4 px"* compares like with like. In eye mode, nothing is graded until the filtered figure exists (about 10 filtered steps; not while the mouse is in use). In **head mode** the warning *"Pointer is noisy"* appears above 70 px. In **eye mode** it's graded on the pointer you actually see, **after** the steady-pointer filter (warning above 15 px, poor above 35 px; normally ≈ 4 px): the raw webcam eye signal is nearly always above 70 px, so grading the raw figure used to keep the card open all the time after calibration. This noise comes from the webcam tracker (a few iris pixels per screen pixel), not from head movement, so the advice is about **light** (face dimly lit) or **distance** (further than ~65 cm), never "keep your head still".
 - The tracking log's `precision_px` column uses the same median-based figure (earlier logs used an RMS step, which reads slightly higher when the eyes move).
 
-### 12. Tara Start Page ([`start.html`](src/start/start.html), [`start.js`](src/start/start.js))
+### 12. User-Study Measurement Kit ([`study/`](study/), [`tools/study-analysis.js`](tools/study-analysis.js))
+- **Task page** ([`study/tasks.html`](study/tasks.html)): timed scrolling to a marked section, 30 s of reading (unwanted scrolls counted), opening named links with the Links button (dwell), by voice and with the mouse, and dictating two sentences (word error rate). One CSV row per trial; the experimenter steps through with Ctrl+Enter.
+- **Questionnaires** ([`study/questionnaires.html`](study/questionnaires.html)): background, SUS and raw NASA-TLX after each condition, and a final ranking.
+- **Analysis**: `node tools/study-analysis.js study-data` reads one folder per participant (task, form, tracking and accuracy CSVs) and writes `participants.csv` and `report.md` with mean (SD), median per condition and exact Wilcoxon signed-rank tests (gaze vs head, dwell vs voice).
+- **Protocol**: [`study/PROTOCOL.md`](study/PROTOCOL.md) — setup checklist, consent, counterbalanced order, step-by-step session. Participant data goes in `study-data/`, which git ignores.
+- **Data rules** (so the numbers can be trusted): the analysis keeps only the folder's own participant (a "saved results" backup can hold everyone's), only the **latest** run of each condition and the latest save of each questionnaire (dropped ones are listed under *Data notes* in `report.md`), and times only from completed trials. Dictation scoring treats "9" and "nine" as the same word. Every condition starts with a reload of the task tab, and calibration, accuracy checks and *"save log"* happen in that tab (Tara keeps those logs per tab).
+
+### 13. Tara Start Page ([`start.html`](src/start/start.html), [`start.js`](src/start/start.js))
 The browser's own new-tab page can't run extensions, so a gaze-only user who opened the browser or a new tab had no sidebar. Tara replaces the new-tab page with its own (the browser opens it at startup too, unless set to reopen old tabs).
 - **The whole of Tara runs there:** the page loads the same scripts the extension adds to websites, so the sidebar, gaze, voice, dwell time and head sensitivity work as on any site. A test keeps its script list in step with `manifest.json`.
 - **Big tiles, opened by dwell** (gaze, head or mouse) or a click. For gaze only the tile itself counts (plus a small margin), and it wins over the sidebar's wide catch band, so looking at the clock or the tip line never fills a tile: **Search the web**, six favourite sites, **Quick Talk** and **Calibrate**. A green ring fills around a tile as you look at it; looking away cancels.
@@ -324,9 +331,15 @@ src/
     ├── mediapipe/face_mesh/      Bundled FaceMesh solution assets & WASM
     ├── rnnoise/                  Bundled RNNoise WASM noise suppressor
     └── webgazer.js               Bundled WebGazer library (its sample window, 300 by default, is set to 150 by Tara: DATA_WINDOW in calibration.js)
+study/
+├── tasks.html / tasks.js         Timed study tasks (scroll, reading, links, dictation) → CSV
+├── questionnaires.html / .js     Background, SUS, NASA-TLX, final ranking → CSV
+└── PROTOCOL.md                   How to run one study session
 tests/                            Node unit & security tests (`npm test`)
 tools/
-└── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
+├── recompute-accuracy.js         Re-derives accuracy figures from a saved validation log
+├── study-stats.js                CSV, SUS, NASA-TLX, word error rate, Wilcoxon signed-rank (shared by study pages & analysis)
+└── study-analysis.js             Study CSVs → participants.csv + report.md
 ```
 
 ---

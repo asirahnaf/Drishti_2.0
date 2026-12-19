@@ -10,3 +10,6 @@ Screenshot*.png
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Study participant data (CSV files from real sessions) — never commit
+study-data/
