@@ -4,9 +4,11 @@
 // events over the private port) and is scored by quality.js.
 //
 // Design rules (PROGRESS.md, review-fix item 4):
-//   • Quiet by default: a small dot while tracking is good. The card slides in only
-//     when quality stays fair/poor for 1.5 s, and leaves after 3 s of good tracking.
-//     It can be pinned open (Alt+H, or voice "show tracking").
+//   • Quiet by default: a small dot while tracking is good. When quality stays fair/poor
+//     for 1.5 s a ONE-LINE note slides in (what's wrong + what to do), and leaves after
+//     3 s of good tracking. The full card (head position, light, figures) opens only when
+//     pinned (Alt+H, voice "show tracking", or the note's Details button).
+//   • "hide tracking" keeps even the note closed (saved, every tab) until "show tracking".
 //   • Never a dwell target: it sits bottom-left, outside the sidebar's dwell band,
 //     and the dwell engine doesn't know it exists. Click-through except the pin button.
 //   • Colour is always paired with a shape and a word (● Good / ▲ Fair / ■ Poor).
@@ -48,6 +50,14 @@
       transition: opacity 220ms ease, transform 220ms ease;
     }
     .hud:not(.expanded) .card { display: none; }
+    /* Automatic note: one line, no diagram or figures. */
+    .hud.compact .card { width: auto; max-width: 300px; padding: 7px 10px; border-radius: 10px; }
+    .hud.compact .row, .hud.compact .meas, .hud.compact .ref, .hud.compact .label { display: none; }
+    .hud.compact .tip { margin: 0; min-height: 0; }
+    .hud.compact .head { gap: 8px; }
+    /* Full card: the tip gets its own line under the title. */
+    .hud:not(.compact) .head { flex-wrap: wrap; }
+    .hud:not(.compact) .tip { order: 3; flex-basis: 100%; }
     .hud.expanded .dot { display: none; }
     .good { color: #2ecc71; } .fair { color: #f5b041; } .poor { color: #ff6b6b; }
     .head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
@@ -100,9 +110,9 @@
             <div class="head">
               <span class="shape fair">…</span>
               <span class="label">Tracking: starting…</span>
+              <div class="tip">Waiting for the first camera frames…</div>
               <button class="pin" type="button" aria-pressed="false" title="Keep this panel open (Alt+H)">Pin</button>
             </div>
-            <div class="tip">Waiting for the first camera frames…</div>
             <div class="row">
               <svg class="level" width="96" height="96" viewBox="-48 -48 96 96" aria-hidden="true">
                 <circle class="ring" r="44"></circle>
@@ -131,6 +141,7 @@
       };
       this.el.pin.addEventListener("click", () => this.setPinned(!this.pinned));
       this.pinned = false;
+      this.hidden = false; // "hide tracking": no automatic note (the dot stays)
       this.visible = false;
       this.expanded = false;
       this.badSince = 0;
@@ -144,12 +155,26 @@
       this.el.hud.classList.toggle("on", this.visible);
       if (!on) {
         this.expanded = false;
-        this.el.hud.classList.remove("expanded");
+        this.el.hud.classList.remove("expanded", "compact");
+        // A new tracking session starts fresh: the 1.5 s "problem lasts" timer too.
+        this.level = null;
+        this.badSince = 0;
+        this.goodSince = 0;
       }
+    }
+
+    /** "hide tracking": never open on its own (pinning still works and clears it). */
+    setHidden(on) {
+      this.hidden = !!on;
+      if (this.hidden) this.pinned = false;
+      this.el.pin.setAttribute("aria-pressed", String(this.pinned));
+      this._applyExpanded(Date.now());
+      return this.hidden;
     }
 
     setPinned(on) {
       this.pinned = !!on;
+      if (this.pinned) this.hidden = false;
       this.el.pin.setAttribute("aria-pressed", String(this.pinned));
       this._applyExpanded(Date.now());
       return this.pinned;
@@ -182,11 +207,14 @@
     _applyExpanded(now) {
       let next = this.expanded;
       if (this.pinned) next = true;
+      else if (this.hidden) next = false;
       else if (this.level && this.level !== "good" && this.badSince && now - this.badSince >= EXPAND_AFTER_MS) next = true;
       else if (this.level === "good" && this.goodSince && now - this.goodSince >= COLLAPSE_AFTER_MS) next = false;
       if (!this.pinned && !this.level) next = false;
       this.expanded = next;
       this.el.hud.classList.toggle("expanded", next);
+      this.el.hud.classList.toggle("compact", next && !this.pinned);
+      this.el.pin.textContent = this.pinned ? "Unpin" : next ? "Details" : "Pin";
     }
 
     _render(q, raw = {}) {
@@ -240,6 +268,10 @@
         // What the camera delivered, so a slow tracker can be told apart from a slow camera.
         const cam = Number(raw?.camFps);
         if (Number.isFinite(cam)) parts.push(`camera ${Math.round(cam)} fps`);
+      }
+      // Steady pointer (eye gaze): the raw shake vs what is left after the fixation filter.
+      if (Number.isFinite(raw?.steadyPx) && Number.isFinite(raw?.precisionPx)) {
+        parts.push(`shake ${Math.round(raw.precisionPx)} → <b>${Math.round(raw.steadyPx)} px</b>`);
       }
       if (info.eyes) {
         const eyeIssue = q.issues.find((i) => i.code === "one-eye" || i.code === "eyes-closed");
@@ -297,4 +329,5 @@
   }
 
   NS.TrackingHud = TrackingHud;
+  if (typeof module !== "undefined" && module.exports) module.exports = { TrackingHud };
 })();

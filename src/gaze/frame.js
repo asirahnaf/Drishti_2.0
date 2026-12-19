@@ -261,6 +261,7 @@
       FACE.ref = wg.getTracker?.()?.getPositions?.() ?? null;
       FACE.freshAt = 0;
       watchVideoFrames();
+      installGazeModel(); // before instrumentPipeline: its timer then wraps this hook once
       instrumentPipeline();
       running = true;
       startQualityLoop();
@@ -289,6 +290,9 @@
   let prevHead = null;
   let prevIris = null;
   let calibPt = null; // { x, y, target, n, startedAt, relaxed } for the active dot
+  // The person's open-eye ratio (median on the first dot of a calibration, the centre):
+  // the blink test is set from it (calibration.js blinkThreshold).
+  let openEyeRef = null;
 
   /**
    * Is the user holding a steady fixation right now? Call once per camera frame.
@@ -310,7 +314,9 @@
     const leftW = Math.hypot(p33[0] - p133[0], p33[1] - p133[1]) || 1;
     const rightH = Math.hypot(p386[0] - p374[0], p386[1] - p374[1]);
     const rightW = Math.hypot(p263[0] - p362[0], p263[1] - p362[1]) || 1;
-    if ((leftH / leftW + rightH / rightW) / 2 < 0.125) return { ok: false, reason: "blink" };
+    const ear = (leftH / leftW + rightH / rightW) / 2;
+    const closedBelow = CAL?.blinkThreshold ? CAL.blinkThreshold(openEyeRef, !strict) : 0.125;
+    if (ear < closedBelow) return { ok: false, reason: "blink", ear };
 
     // 2. Head still: nose-bridge movement since the last frame (video pixels).
     //    With no previous frame to compare against, steadiness is unknown, not proven.
@@ -338,17 +344,18 @@
       irisLimit = 2.5;
     }
 
-    if (!strict) return { ok: true, reason: "relaxed" };
-    if (!hadReference) return { ok: false, reason: "settling" };
-    if (headDelta > 4.5) return { ok: false, reason: "head-moving" };
-    if (irisDelta > irisLimit) return { ok: false, reason: "eyes-moving" };
-    return { ok: true, reason: "steady" };
+    if (!strict) return { ok: true, reason: "relaxed", ear };
+    if (!hadReference) return { ok: false, reason: "settling", ear };
+    if (headDelta > 4.5) return { ok: false, reason: "head-moving", ear };
+    if (irisDelta > irisLimit) return { ok: false, reason: "eyes-moving", ear };
+    return { ok: true, reason: "steady", ear };
   }
 
   /** Start recording samples for one dot (viewport px). */
   function startCalibPoint(x, y, target) {
     if (!wg || !running || !isCalibrating || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    calibPt = { x, y, target: Math.max(1, Math.min(40, target | 0)), n: 0, startedAt: performance.now(), relaxed: false };
+    calibPt = { x, y, target: Math.max(1, Math.min(40, target | 0)), n: 0, startedAt: performance.now(), relaxed: false,
+      measureOpen: openEyeRef == null, ears: [] };
     prevHead = null;
     prevIris = null;
   }
@@ -359,6 +366,7 @@
     if (!p) return;
     const relaxed = p.relaxed || performance.now() - p.startedAt > (CAL?.STRICT_MS || 3000);
     const fx = checkFixation(!relaxed);
+    if (p.measureOpen && Number.isFinite(fx.ear)) p.ears.push(fx.ear);
     if (fx.ok) {
       try {
         // Pairs THIS frame's eye features with the dot. WebGazer silently skips the
@@ -373,8 +381,16 @@
     post({ evt: "calibProgress", n: p.n, target: p.target, ok: fx.ok, reason: fx.reason, relaxed });
     if (p.n >= p.target) {
       calibPt = null;
-      post({ evt: "calibPointDone", n: p.n });
+      settleOpenEyeRef(p);
+      post({ evt: "calibPointDone", n: p.n, openEyeRatio: openEyeRef });
     }
+  }
+
+  /** After the first dot: the median open-eye ratio becomes the blink test's reference. */
+  function settleOpenEyeRef(p) {
+    if (!p?.measureOpen || openEyeRef != null || p.ears.length < 5) return;
+    const m = CAL?.median ? CAL.median(p.ears) : null;
+    if (Number.isFinite(m) && m > 0) openEyeRef = m;
   }
 
   let calibGen = 0; // bumped by calibration start / stop: invalidates in-flight restores
@@ -384,6 +400,7 @@
     console.info("[Drishti/frame] Calibration started: clearing old regression data");
     isCalibrating = true;
     calibPt = null;
+    openEyeRef = null; // measured again on this calibration's first dot
     resetQualityBaseline(); // the pose held during calibration becomes the new baseline
     resetSteadiness();
     prevHead = null;
@@ -655,6 +672,74 @@
     PERF.lastLoopAt = t;
     PERF.loops++;
   }
+  // --- Gaze model: smoothing (plan item G) + solve once per data change (speed) -------
+  // WebGazer's RidgeReg.predict() re-solves (XᵀX + λI)w = Xᵀy TWICE per camera frame
+  // (x and y) from calibration samples that only change when one is added: 40–48 ms
+  // of every ~200 ms loop in the 9 Dec Edge logs. Here the weights are solved once
+  // per change of the samples or the smoothing level and reused every frame.
+  // CAL.ridgeWeights is WebGazer's arithmetic in the same order, so predictions are
+  // unchanged. λ follows the smoothing level (CAL.ridgeLambda, see calibration.js).
+  let smoothing = CAL?.DEFAULT_SMOOTHING || "off";
+  let lastLambda = null;
+  const MODEL = new WeakMap(); // regression → { win, ver, level, lambda, w }
+  function modelFor(reg) {
+    const win = reg.eyeFeaturesClicks; // init() (clearData) swaps in a new window
+    const ver = reg.__drishtiVer || 0; // bumped by every addData (record, redo, restore)
+    let m = MODEL.get(reg);
+    if (!(m && m.win === win && m.ver === ver && m.level === smoothing)) {
+      const lambda = CAL ? CAL.ridgeLambda(win?.data || [], smoothing) : 1e-5;
+      m = { win, ver, level: smoothing, lambda, w: null };
+      MODEL.set(reg, m);
+    }
+    reg.ridgeParameter = m.lambda;
+    lastLambda = m.lambda;
+    return m;
+  }
+  function installGazeModel() {
+    for (const reg of wg?.getRegression?.() || []) {
+      if (!reg || reg.__drishtiModel || typeof reg.predict !== "function") continue;
+      const predict = reg.predict;
+      const addData = reg.addData;
+      // Every route that changes the samples goes through addData: recordScreenPosition
+      // (calibration, redo) and setData (restore).
+      if (typeof addData === "function") {
+        reg.addData = function (...args) {
+          this.__drishtiVer = (this.__drishtiVer || 0) + 1;
+          return addData.apply(this, args);
+        };
+      }
+      // Only WebGazer's plain ridge model has the solve we reproduce.
+      const cacheable = reg.name === "ridge" && typeof CAL?.ridgeWeights === "function"
+        && typeof wg.util?.getEyeFeats === "function";
+      reg.predict = function (eyes) {
+        let m = null;
+        try { m = modelFor(this); } catch (e) { /* keep WebGazer's own λ */ }
+        // WebGazer's own path whenever it would do something we don't: its Kalman
+        // filter, or mouse-move "trail" samples (never recorded here: mouse listeners off).
+        if (!cacheable || !m || wg.params?.applyKalmanFilter || this.trailTimes?.length) {
+          return predict.call(this, eyes);
+        }
+        if (!eyes || this.eyeFeaturesClicks.length === 0) return null; // as WebGazer
+        try {
+          if (!m.w) {
+            m.w = CAL.ridgeWeights(this.eyeFeaturesClicks.data,
+              [this.screenXClicksArray.data, this.screenYClicksArray.data], m.lambda);
+          }
+          const h = wg.util.getEyeFeats(eyes);
+          const [wx, wy] = m.w;
+          let x = 0;
+          for (let i = 0; i < h.length; i++) x += h[i] * wx[i];
+          let y = 0;
+          for (let i = 0; i < h.length; i++) y += h[i] * wy[i];
+          return { x: Math.floor(x), y: Math.floor(y) };
+        } catch (e) {
+          return predict.call(this, eyes);
+        }
+      };
+      reg.__drishtiModel = true;
+    }
+  }
+
   function instrumentPipeline() {
     const timed = (obj, name, onDone) => {
       if (!obj || typeof obj[name] !== "function" || obj[name].__drishtiTimed) return;
@@ -740,7 +825,9 @@
   const IRIS_MM = 11.7;     // human horizontal iris diameter is ~11.7 mm (±0.5) across adults
   const CAM_HFOV_DEG = 62;  // typical laptop webcam horizontal field of view
   const EYE_CLOSED_EAR = 0.15;
-  const Q_SACCADE_PX = 120; // larger jumps are eye movements, not jitter
+  // Larger jumps are eye movements, not jitter. (Was 120 px, but webcam eye noise alone
+  // jumps 40–130 px, so noisy setups were under-reported.) Same rule as steady_px.
+  const Q_SACCADE_PX = 250;
   const Q_WINDOW = 30;      // ~1 s of samples at 30 fps
 
   /** Feed every pointer sample (gaze or head) for the precision estimate. */
@@ -913,6 +1000,8 @@
       baseline: Q.baseline,
       calibrating: isCalibrating,
       mode: trackingMode,
+      smoothing,
+      ridgeLambda: lastLambda,
       ...perf,
     });
   }
@@ -936,6 +1025,7 @@
 
   // --- Head Pose Kinematics (Pitch & Yaw via 3D FaceMesh Landmarks) ---
   let trackingMode = "gaze"; // "gaze" or "head"
+  let headSensitivity = CAL?.DEFAULT_HEAD_SENSITIVITY || "normal";
   let neutralYaw = null;
   let neutralPitch = null;
   let lastRawHeadYaw = 0;
@@ -985,8 +1075,10 @@
     const deltaPitch = rawPitch - neutralPitch;
 
     // Sensitivity gains: ±12° head turn and ±10° nod covers the full viewport
-    const GAIN_YAW = 4.2;
-    const GAIN_PITCH = 4.8;
+    // × the user's Head sensitivity setting (calibration.js HEAD_SENSITIVITY).
+    const k = CAL ? CAL.headSensitivityGain(headSensitivity) : 1;
+    const GAIN_YAW = 4.2 * k;
+    const GAIN_PITCH = 4.8 * k;
 
     const targetX = (window.innerWidth / 2) + (deltaYaw * window.innerWidth * GAIN_YAW);
     const targetY = (window.innerHeight / 2) + (deltaPitch * window.innerHeight * GAIN_PITCH);
@@ -1246,6 +1338,47 @@
   // Commands from the content script — ONLY via the authenticated runtime port.
   // There is deliberately no window "message" listener: the host page can post to
   // this frame, and it must not be able to start the camera or microphone.
+  // --- Speech recognition (voice commands) ------------------------------------------
+  // Runs HERE, in the extension origin, not in the web page: the microphone is then
+  // allowed once for Tara instead of once per website. One recognizer session; the
+  // content script (voice.js) owns restarts, noise gating and parsing. Events mirror
+  // the Web Speech API: start / result / error / end.
+  let speechRec = null;
+  function speechStart(lang) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { post({ evt: "speech", type: "error", error: "unsupported" }); post({ evt: "speech", type: "end" }); return; }
+    // A site's Permissions-Policy can forbid the microphone in embedded frames. Say so,
+    // so the content script listens in the page instead (that asks on that site).
+    const policyBlocked = !!(document.featurePolicy && !document.featurePolicy.allowsFeature("microphone"));
+    if (policyBlocked) { post({ evt: "speech", type: "error", error: "not-allowed", policyBlocked: true }); post({ evt: "speech", type: "end" }); return; }
+    if (!speechRec) {
+      const r = new SR();
+      r.continuous = true;
+      r.interimResults = false;
+      r.maxAlternatives = 1;
+      r.onstart = () => post({ evt: "speech", type: "start" });
+      r.onresult = (e) => {
+        const res = e.results?.[e.results.length - 1];
+        if (res?.[0]) post({ evt: "speech", type: "result", transcript: res[0].transcript, isFinal: !!res.isFinal });
+      };
+      r.onerror = async (e) => {
+        // not-allowed: did the USER refuse Tara, or is the mic just unavailable here?
+        let permission = null;
+        if (e.error === "not-allowed") {
+          permission = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state).catch(() => null);
+        }
+        post({ evt: "speech", type: "error", error: e.error, permission });
+      };
+      r.onend = () => post({ evt: "speech", type: "end" });
+      speechRec = r;
+    }
+    speechRec.lang = lang || navigator.language || "en-US";
+    try { speechRec.start(); } catch (_) { /* already running */ }
+  }
+  function speechStop() {
+    try { speechRec?.stop(); } catch (_) {}
+  }
+
   function onPortMessage(d) {
     if (!d || typeof d !== "object") return;
     if (d.evt === "rejected") {
@@ -1263,13 +1396,15 @@
       case "calibStart":    onCalibStart(); break;
       case "calibPoint":    startCalibPoint(d.x, d.y, d.target); break;
       case "calibRelax":    if (calibPt) calibPt.relaxed = true; break;
-      case "calibPointStop": calibPt = null; break;
+      case "calibPointStop": settleOpenEyeRef(calibPt); calibPt = null; break;
       case "calibEnd":      onCalibEnd(); break;
       case "calibSave":     saveCalibration(d.validation, d.id); break;
       case "calibRestore":  restoreCalibration(d.reqId); break;
       case "calibPeek":     peekCalibration(d.reqId); break;
       case "calibForget":   forgetCalibration(); break;
       case "calibOffset":   saveCalibOffset(d.dx, d.dy, d.id, d.afterPx); break;
+      case "speechStart":   speechStart(d.lang); break;
+      case "speechStop":    speechStop(); break;
       case "startAudio":    startAudioProcessor(); break;
       case "stopAudio":     stopAudioProcessor(); break;
       case "setTrackingMode":
@@ -1277,6 +1412,22 @@
         resetQualityBaseline();
         applyHeadNeutral();
         console.info(`[Drishti/frame] Tracking mode switched to: ${trackingMode}`);
+        break;
+      case "setHeadSensitivity":
+        headSensitivity = CAL ? CAL.headSensitivityLevel(d.level) : "normal";
+        // Asked for in this tab (voice): take the current pose as "straight ahead", so a
+        // more sensitive level doesn't throw the pointer to the edge of the screen.
+        if (d.recenter && trackingMode === "head" && FACE.freshThisFrame
+            && Number.isFinite(lastRawHeadYaw) && Number.isFinite(lastRawHeadPitch)) {
+          neutralYaw = lastRawHeadYaw;
+          neutralPitch = lastRawHeadPitch;
+          saveHeadNeutral();
+        }
+        console.info(`[Drishti/frame] Head sensitivity: ${headSensitivity}`);
+        break;
+      case "setSmoothing":
+        smoothing = CAL ? CAL.smoothingLevel(d.level) : "off";
+        console.info(`[Drishti/frame] Smoothing: ${smoothing}`);
         break;
       case "recenter":
         recenterHeadPose();

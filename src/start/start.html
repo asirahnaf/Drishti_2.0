@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>New tab — Tara</title>
+  <link rel="stylesheet" href="start.css" />
+</head>
+<body>
+  <main id="tara-start">
+    <header class="top">
+      <div>
+        <div id="clock" class="clock" aria-live="off"></div>
+        <div id="greeting" class="greeting"></div>
+      </div>
+      <div class="chips">
+        <span id="chip-gaze" class="chip gaze">👁️ Gaze off</span>
+        <span id="chip-voice" class="chip voice">🎙️ Voice off</span>
+      </div>
+    </header>
+
+    <div id="hint" class="hint" hidden>
+      <span class="demo" aria-hidden="true"><span class="ring"></span></span>
+      <span>Look at a tile for a moment to open it. It fills up first, so you can look away to cancel.</span>
+    </div>
+
+    <form id="search-form" class="search-form" role="search" autocomplete="off">
+      <div id="search-slot"></div>
+      <label class="sr-only" for="q">Search the web</label>
+      <input id="q" name="q" type="search" placeholder="Search the web" />
+      <button type="submit" class="sr-only">Search</button>
+    </form>
+
+    <section id="sites" class="sites" aria-label="Favourite sites"></section>
+    <section id="extras" class="extras"></section>
+
+    <footer class="tip">💡 <span id="tip"></span></footer>
+  </main>
+
+  <!-- Tara itself: the same scripts the extension adds to every website (manifest.json
+       content_scripts), so the sidebar, gaze, voice and dwell work here too. -->
+  <script src="../content/platform.js"></script>
+  <script src="../content/dwell.js"></script>
+  <script src="../content/aac.js"></script>
+  <script src="../content/sidebar.js"></script>
+  <script src="../content/calibration.js"></script>
+  <script src="../content/drift.js"></script>
+  <script src="../content/gaze-filter.js"></script>
+  <script src="../content/gaze.js"></script>
+  <script src="../content/voice-parser.js"></script>
+  <script src="../content/voice.js"></script>
+  <script src="../content/hints.js"></script>
+  <script src="../content/dictation.js"></script>
+  <script src="../content/quality.js"></script>
+  <script src="../content/hud.js"></script>
+  <script src="../content/like-match.js"></script>
+  <script src="../content/shortcuts.js"></script>
+  <script src="../content/link-picker.js"></script>
+  <script src="../content/scroll.js"></script>
+  <script src="../content/more-menu.js"></script>
+  <script src="../content/share.js"></script>
+  <script src="start.js"></script>
+  <script src="../content/content.js"></script>
+</body>
+</html>

@@ -155,3 +155,40 @@ test("CSV row logs where each frame's time goes (camera fps, loop rate, model co
   const blank = csvRow({ ...good }, assessQuality(good)).split(",");
   assert.equal(blank[CSV_COLUMNS.indexOf("mesh_ms")], "", "not measured → empty, never 0");
 });
+
+test("tracking log: smoothing level and ridge λ come after the older columns (old logs still parse)", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  assert.deepEqual(CSV_COLUMNS.slice(-5, -3), ["smoothing", "ridge_lambda"]);
+  const cells = csvRow({ mode: "gaze", faceFound: true, smoothing: "medium", ridgeLambda: 32145.678 }, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.equal(cells[CSV_COLUMNS.indexOf("smoothing")], "medium");
+  assert.equal(cells[CSV_COLUMNS.indexOf("ridge_lambda")], "32100");
+  const blank = csvRow({ mode: "head" }, null).split(",");
+  assert.equal(blank[CSV_COLUMNS.indexOf("ridge_lambda")], "");
+});
+
+test("tracking log: steady pointer columns at the end (shake after the fixation filter)", () => {
+  const { csvRow, CSV_COLUMNS } = require("../src/content/quality.js");
+  assert.deepEqual(CSV_COLUMNS.slice(-3), ["steady_px", "fix_radius_px", "noise_sigma_px"]);
+  const cells = csvRow({ mode: "gaze", precisionPx: 78.4, steadyPx: 3.46, fixRadiusPx: 141.2, noiseSigmaPx: 50.43 }, null).split(",");
+  assert.equal(cells.length, CSV_COLUMNS.length);
+  assert.deepEqual(cells.slice(-3), ["3.5", "141", "50.4"]);
+  assert.deepEqual(csvRow({ mode: "head" }, null).split(",").slice(-3), ["", "", ""], "head mode: blank");
+});
+
+test("eye mode: \"noisy\" is graded on the FILTERED pointer, so raw webcam shake alone doesn't open the card", () => {
+  const eye = { ...good, precisionPx: 160 }; // raw eye signal: always this shaky on a webcam
+  assert.equal(assessQuality({ ...eye, steadyPx: 4 }).level, "good", "filter holds it steady → no warning");
+  assert.equal(assessQuality({ ...eye, steadyPx: 4 }).meters.steady > 0.8, true);
+  assert.deepEqual(codes(assessQuality({ ...eye, steadyPx: 20 })), ["jitter"]);
+  assert.equal(assessQuality({ ...eye, steadyPx: 20 }).level, "fair");
+  assert.equal(assessQuality({ ...eye, steadyPx: 40 }).level, "poor");
+  assert.equal(assessQuality({ ...good, precisionPx: 160 }).level, "poor", "head mode (no steadyPx): raw figure as before");
+});
+
+test("eye mode before the filtered figure exists (mouse in use): raw shake is not graded", () => {
+  const r = assessQuality({ ...good, mode: "gaze", precisionPx: 160 });
+  assert.equal(r.level, "good");
+  assert.equal(r.meters.steady, null);
+  assert.equal(assessQuality({ ...good, mode: "head", precisionPx: 160 }).level, "poor", "head mode: graded as before");
+});

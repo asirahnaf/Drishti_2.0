@@ -1,7 +1,7 @@
 {
-  "name": "drishti-2",
+  "name": "tara",
   "private": true,
-  "description": "Drishti 2.0 browser extension — dev scripts only (the extension itself has no build step).",
+  "description": "Tara browser extension (formerly Project Drishti) — dev scripts only (the extension itself has no build step).",
   "scripts": {
     "test": "node --test \"tests/*.test.js\""
   }

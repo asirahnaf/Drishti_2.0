@@ -167,6 +167,8 @@ check([
   ["caregiver settings", { action: "open-settings" }],
   ["open caregiver number", { action: "open-settings" }],
   ["open drishti settings", { action: "open-settings" }],
+  ["open tara settings", { action: "open-settings" }],
+  ["tara settings", { action: "open-settings" }],
   ["settings", { action: "open-settings" }],
   // what speech recognition actually returns (singular, possessive, "options")
   ["caregiver setting", { action: "open-settings" }],
@@ -273,6 +275,11 @@ check([
   ["calibrate again", { action: "calibrate" }],
   ["start calibration", { action: "calibrate" }],
   ["check accuracy", { action: "validate" }],
+  ["smoothing medium", { action: "smoothing", level: "medium" }],
+  ["set smoothing to high", { action: "smoothing", level: "high" }],
+  ["gaze smoothing low", { action: "smoothing", level: "low" }],
+  ["smoothing level off", { action: "smoothing", level: "off" }],
+  ["turn smoothing off", { action: "smoothing", level: "off" }],
   ["touch up", { action: "touch-up" }],
   ["touchup", { action: "touch-up" }],
   ["quick calibration", { action: "touch-up" }],
@@ -301,7 +308,16 @@ check([
   ["done", { action: "dictation-exit" }],
   ["scroll down to see more", { action: "dictation-input", text: "scroll down to see more" }],
   ["Hello, how are you?", { action: "dictation-input", text: "Hello, how are you?" }],
+  ["Tara is my name", { action: "dictation-input", text: "Tara is my name" }], // wake word never eats dictated text
 ], D);
+
+// --- Wake word: "Tara" (formerly "Drishti") is ignored in front of a command ----
+check([
+  ["hey tara scroll down", { action: "scroll-down" }],
+  ["tara scroll down", { action: "scroll-down" }],
+  ["ok tara show links", { action: "show-links" }],
+  ["hey drishti scroll down", { action: "scroll-down" }], // old name still works
+]);
 
 // --- Edge cases -----------------------------------------------------------------
 check([
@@ -310,3 +326,55 @@ check([
   ["...", null],
   ["banana", { action: "unrecognized" }],
 ]);
+
+// --- Dwell time ------------------------------------------------------------------
+check([
+  ["dwell slower", { action: "dwell", op: "slower" }],
+  ["make the dwell slower", { action: "dwell", op: "slower" }],
+  ["dwell time longer", { action: "dwell", op: "slower" }],
+  ["increase dwell time", { action: "dwell", op: "slower" }],
+  ["dwell faster", { action: "dwell", op: "faster" }],
+  ["make dwell shorter", { action: "dwell", op: "faster" }],
+  ["reduce the dwell time", { action: "dwell", op: "faster" }],
+  ["please dwell faster", { action: "dwell", op: "faster" }],
+  ["hey tara dwell slower", { action: "dwell", op: "slower" }],
+]);
+
+// --- Head Motion sensitivity ----------------------------------------------------
+check([
+  ["head more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["make head less sensitive", { action: "head-sensitivity", op: "less" }],
+  ["make the head tracking more sensitive", { action: "head-sensitivity", op: "more" }],
+  ["head sensitivity high", { action: "head-sensitivity", level: "high" }],
+  ["set head sensitivity to very low", { action: "head-sensitivity", level: "very-low" }],
+  ["head motion sensitivity normal", { action: "head-sensitivity", level: "normal" }],
+  ["hey tara head less sensitive", { action: "head-sensitivity", op: "less" }],
+]);
+
+// --- Calibration results card (cardMode) ----------------------------------------
+test("results card: short replies close it, 'continue' accepts, 'not now' skips the offered calibration", () => {
+  const card = (t) => parseCommand(t, { cardMode: true });
+  for (const t of ["close", "Close it", "OK", "okay", "done", "got it", "please close", "hey tara close"]) {
+    assert.deepEqual(card(t), { action: "card-close" }, t);
+  }
+  for (const t of ["continue", "yes", "go ahead", "next"]) {
+    assert.deepEqual(card(t), { action: "card-continue" }, t);
+  }
+  for (const t of ["not now", "later", "skip", "cancel", "no thanks", "not yet"]) {
+    assert.deepEqual(card(t), { action: "card-not-now" }, t);
+  }
+});
+
+test("results card: other commands still work; without a card 'close' keeps its old meaning", () => {
+  assert.equal(parseCommand("stop tracking", { cardMode: true }).action, parseCommand("stop tracking").action);
+  assert.equal(parseCommand("close").action, "hide-links");
+  assert.notEqual(parseCommand("ok").action, "card-close");
+});
+
+// --- Links by gaze (Links drawer) -------------------------------------------------
+test("links menu phrases open the Links drawer; 'show links' still numbers links", () => {
+  for (const t of ["links menu", "open links menu", "open the link menu", "pick a link", "choose link"]) {
+    assert.equal(parseCommand(t).action, "links-menu", t);
+  }
+  assert.equal(parseCommand("show links").action, "show-links");
+});

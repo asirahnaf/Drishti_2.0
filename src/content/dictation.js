@@ -9,6 +9,41 @@
 (() => {
   "use strict";
 
+  // --- Which button sends what was dictated (pure label test, unit-tested) ----------
+  const SEND_WORD = /\b(send|post|reply|comment|submit|tweet)\b/i;
+  const NOT_SEND = /\b(repost|retweet|share|like|dislike|delete|cancel|close|more|menu|emoji|attach|gif)\b/i;
+  /** Does a button's label (aria-label / text / title) mean "send this"? */
+  function isSendLabel(label) {
+    const s = String(label || "").trim();
+    return !!s && s.length <= 40 && SEND_WORD.test(s) && !NOT_SEND.test(s);
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = { isSendLabel };
+  if (typeof window === "undefined") return;
+
+  const KNOWN_SEND = '[data-testid="tweetButtonInline"], [data-testid="tweetButton"], ytd-button-renderer#submit-button button, button[data-testid="send"], span[data-icon="send"]';
+  const visible = (b) => !!b && b.offsetParent !== null && !b.disabled && typeof b.click === "function";
+  const labelOf = (b) => b.getAttribute("aria-label") || b.getAttribute("title") || b.textContent || "";
+
+  /**
+   * The send button for text box el: the form's submit button, else a send-labelled
+   * button in the nearest container around el (up to 6 levels up). Null if none.
+   */
+  function findSendButton(el, form) {
+    if (form) {
+      const sub = [...form.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])')]
+        .find((b) => visible(b) && (b.type === "submit" || isSendLabel(labelOf(b))));
+      if (sub) return sub;
+    }
+    let box = el.parentElement;
+    for (let i = 0; box && i < 6 && box !== document.body; i++, box = box.parentElement) {
+      const known = [...box.querySelectorAll(KNOWN_SEND)].map((n) => n.closest("button, [role=button]") || n).find(visible);
+      if (known) return known;
+      const btn = [...box.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && isSendLabel(labelOf(b)));
+      if (btn) return btn;
+    }
+    return null;
+  }
+
   const NS = (window.Drishti = window.Drishti || {});
 
   const DWELL_SEND_MS = 1500;
@@ -252,7 +287,13 @@
         const target = e.target;
         const now = Date.now();
         if (!this._isEditable(target)) return;
-        if (this._isSearchField(target)) return; // "search …" handles search boxes
+        if (this._isSearchField(target)) {
+          // The user moved to a search box while dictating: stop typing into the old
+          // (now hidden) field, so their next words aren't added to it. "search …" then
+          // handles the search box.
+          if (this.isActive && this.activeInput !== target && now - this._lastIntentAt <= 1500) this.close();
+          return;
+        }
         if (now < this._suppressUntil) return; // focus caused by Drishti itself
         if (now - this._lastIntentAt > 1500) return; // autofocus / script focus
         if (this.isActive && this.activeInput === target) return;
@@ -404,10 +445,9 @@
         setTimeout(() => this.sendBtn?.classList.remove("fired"), 300);
       }
 
-      this.toast("✅ Message Confirmed & Sent!", 2500);
-
-      // Trigger standard send / submit actions
-      this._dispatchSend(el);
+      // Trigger standard send / submit actions, and say what actually happened
+      const how = this._dispatchSend(el);
+      this.toast(how === "button" ? "✅ Sent" : "↵ Pressed Enter to send — check it went", 2500);
 
       setTimeout(() => {
         this.close();
@@ -415,17 +455,14 @@
     }
 
     _dispatchSend(el) {
-      // 1. Look for explicit submit/comment buttons (YouTube, Reddit, Twitter, WhatsApp Web)
+      // 1. The send button of THIS text box: in its form, else in the nearest container
+      // around it (YouTube, Reddit, X, WhatsApp Web). Never a page-wide search: that
+      // found e.g. X's "Repost" button on a tweet above the reply box.
       const form = el.form || el.closest("form");
-      const submitBtn =
-        form?.querySelector('button[type="submit"], input[type="submit"]') ||
-        document.querySelector(
-          'button[aria-label*="send" i], button[aria-label*="comment" i], button[aria-label*="post" i], button[aria-label*="reply" i], [data-testid="tweetButtonInline"], [data-testid="tweetButton"], ytd-button-renderer#submit-button button'
-        );
-
-      if (submitBtn && submitBtn.offsetParent !== null && typeof submitBtn.click === "function") {
+      const submitBtn = findSendButton(el, form);
+      if (submitBtn) {
         submitBtn.click();
-        return;
+        return "button";
       }
 
       // 2. Dispatch Enter (or Ctrl+Enter for multiline textareas)
@@ -452,6 +489,7 @@
           /* best effort */
         }
       }
+      return "enter";
     }
 
     /** Update mouse or gaze pointer position for dwell ring on Confirm & Send button */

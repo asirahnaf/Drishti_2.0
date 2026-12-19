@@ -39,6 +39,57 @@
 
   const SETTLE_MS = 450; // dot appears → eye travels + settles before recording
   const STRICT_MS = 3000; // after this, a dot accepts any open-eyed frame (tremor, nystagmus)
+
+  // "Are the eyes open?" while recording a calibration dot. The test is the eye aspect
+  // ratio (lid gap ÷ eye width). A fixed 0.125 rejected every frame on the BOTTOM dots
+  // for some people: with the webcam above the screen, looking down lowers the upper
+  // lids and from the camera the eyes look half closed (worse with glasses). Those dots
+  // then got no samples, and the model could never point below the middle of the
+  // screen. So the line is set from the person's own open eyes (measured on the centre
+  // dot): a blink is a drop to well under that, and after STRICT_MS only nearly closed
+  // eyes are refused. With nothing measured yet, the old fixed values are used.
+  const BLINK_LIMITS = {
+    strict: { ratio: 0.4, min: 0.05, max: 0.125 },
+    relaxed: { ratio: 0.25, min: 0.04, max: 0.06 },
+  };
+  function blinkThreshold(openRef, relaxed = false) {
+    const L = relaxed ? BLINK_LIMITS.relaxed : BLINK_LIMITS.strict;
+    if (!Number.isFinite(openRef) || openRef <= 0) return L.max;
+    return Math.max(L.min, Math.min(L.max, openRef * L.ratio));
+  }
+  function median(values) {
+    const s = (values || []).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!s.length) return null;
+    const mid = s.length >> 1;
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  // A calibration dot that ends with fewer samples than this taught the model little or
+  // nothing about that part of the screen: it is retried once, and if it is still short
+  // the calibration says which area it missed and is not saved for other pages.
+  const MIN_CALIB_DOT_SAMPLES = 6;
+  function lowSampleDots(counts, min = MIN_CALIB_DOT_SAMPLES) {
+    const out = [];
+    (counts || []).forEach((n, i) => { if (!(n >= min)) out.push(i); });
+    return out;
+  }
+  /** Plain name of the screen area of calibration dot i ("bottom-left", "centre", …). */
+  function calibDotArea(i, points = CALIB_POINTS) {
+    const p = points[i];
+    if (!p) return "";
+    const v = p.y < 0.34 ? "top" : p.y > 0.66 ? "bottom" : "";
+    const h = p.x < 0.34 ? "left" : p.x > 0.66 ? "right" : "";
+    return v && h ? `${v}-${h}` : v || h || "centre";
+  }
+  /** "the bottom of the screen" when every missed dot shares an edge, else a list. */
+  function missedAreaText(idxs, points = CALIB_POINTS) {
+    const names = [...new Set((idxs || []).map((i) => calibDotArea(i, points)).filter(Boolean))];
+    if (!names.length) return "";
+    for (const edge of ["bottom", "top", "left", "right"]) {
+      if (names.every((n) => n.split("-").includes(edge))) return `the ${edge} of the screen`;
+    }
+    return names.length === 1 ? `the ${names[0]}` : `the ${names.slice(0, -1).join(", ")} and ${names.at(-1)} areas`;
+  }
   const VALIDATE_SETTLE_MS = 500;
   // Each validation dot records for at least VALIDATE_COLLECT_MS, then keeps going
   // until it has VALIDATE_TARGET_SAMPLES or reaches VALIDATE_MAX_COLLECT_MS. A slow
@@ -226,8 +277,8 @@
   }
 
   // --- Logs a third party can check (audit fixes C1, C2) ---------------------------
-  // drishti-accuracy-*.csv: one row per validation run, with where it came from.
-  // drishti-samples-*.csv: every raw gaze sample behind those numbers, so
+  // tara-accuracy-*.csv: one row per validation run, with where it came from.
+  // tara-samples-*.csv: every raw gaze sample behind those numbers, so
   // tools/recompute-accuracy.js can recompute each figure independently.
   const DOT_COLS = (suffix) => [1, 2, 3, 4, 5].map((i) => `dot${i}_${suffix}`);
   const VALIDATION_CSV_COLUMNS = [
@@ -236,6 +287,11 @@
     "distance_cm", "distance_source", "px_per_cm", "bad_dots", "redone", "recenter_dx", "recenter_dy",
     ...DOT_COLS("px"), ...DOT_COLS("n"),
     "uncertainty_px", "uncertainty_deg", "reliable_dots", "sample_hz",
+    "smoothing", // plan item G: which smoothing level the run used (added at the end: old logs still parse)
+    // Calibration only (added at the end): samples recorded on each of the 9 calibration
+    // dots (space-separated, in CALIB_POINTS order), the dots still short of samples, and
+    // the person's open-eye ratio that the blink test was set from.
+    "calib_dot_n", "calib_low_dots", "open_eye_ratio",
   ];
   function validationCsvHeader() {
     return VALIDATION_CSV_COLUMNS.join(",");
@@ -245,7 +301,7 @@
    * @param {string} o.kind "calibration" | "calibration-pre-redo" | "check"
    * @param {{kind:string, id?:number, ageMin?:number}} [o.calibSource] fresh | restored | none
    */
-  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null } = {}) {
+  function validationCsvRow(rep, { mode, at = new Date(), redone = false, kind = "", runId = "", calibSource = null, recenter = null, smoothing = "", calibDots = null, lowDots = null, openEyeRatio = null } = {}) {
     const v = (x) => (x == null ? "" : x);
     const per = [0, 1, 2, 3, 4].map((i) => rep.perDot?.[i]);
     return [
@@ -257,6 +313,10 @@
       Number.isFinite(recenter?.dy) ? Math.round(recenter.dy * 10) / 10 : 0,
       ...per.map((d) => v(d?.accuracyPx)), ...per.map((d) => (d ? d.n : 0)),
       v(rep.uncertaintyPx), v(rep.uncertaintyDeg), v(rep.reliableDots), v(rep.sampleHz),
+      smoothing || "",
+      Array.isArray(calibDots) ? calibDots.join(" ") : "",
+      Array.isArray(lowDots) ? lowDots.map((i) => i + 1).join(" ") : "",
+      Number.isFinite(openEyeRatio) ? Math.round(openEyeRatio * 1000) / 1000 : "",
     ].join(",");
   }
 
@@ -292,13 +352,137 @@
     return 1.2 * median;
   }
 
+  // --- Smoothing (plan item G): WebGazer's ridge regularisation ---------------------
+  // WebGazer fits screen x/y from 120 eye-image pixel values (0–255) by ridge
+  // regression: (XᵀX + λI)⁻¹ Xᵀy, recomputed on every prediction. Its λ is 1e-5,
+  // i.e. none, so pixel noise passes straight into the pointer (jitter). XᵀX's
+  // diagonal is ~150 samples × ~2·10⁴ ≈ 3·10⁶, so a FIXED λ such as 1e-3 would do
+  // nothing: each level is a fraction α of the data's own mean diagonal instead.
+  // Larger α = steadier pointer, but too much shrinks predictions (an offset).
+  const SMOOTHING_LEVELS = { off: 0, low: 0.001, medium: 0.01, high: 0.1 };
+  const DEFAULT_SMOOTHING = "off";
+  const WEBGAZER_RIDGE = 1e-5;
+  function smoothingLevel(level) {
+    return Object.prototype.hasOwnProperty.call(SMOOTHING_LEVELS, level) ? level : DEFAULT_SMOOTHING;
+  }
+  // Head Motion sensitivity: a multiplier on the head-pose gains in frame.js. "normal"
+  // (1×) is the original tuning, where about ±12° of head turn crosses the screen;
+  // higher = smaller movements needed (less tiring, but shakes move the pointer more).
+  const HEAD_SENSITIVITY = [
+    { level: "very-low", label: "Very low", gain: 0.55, deg: 22 },
+    { level: "low", label: "Low", gain: 0.75, deg: 16 },
+    { level: "normal", label: "Normal", gain: 1, deg: 12 },
+    { level: "high", label: "High", gain: 1.33, deg: 9 },
+    { level: "very-high", label: "Very high", gain: 2, deg: 6 },
+  ];
+  const DEFAULT_HEAD_SENSITIVITY = "normal";
+  const headIdx = (level) => HEAD_SENSITIVITY.findIndex((h) => h.level === level);
+  /** A known level name; anything else → "normal". */
+  function headSensitivityLevel(level) {
+    return headIdx(level) >= 0 ? level : DEFAULT_HEAD_SENSITIVITY;
+  }
+  /** Gain multiplier for a level. */
+  function headSensitivityGain(level) {
+    return HEAD_SENSITIVITY[headIdx(headSensitivityLevel(level))].gain;
+  }
+  /** One step more (+1) or less (-1) sensitive, stopping at the ends. */
+  function stepHeadSensitivity(level, dir) {
+    const i = headIdx(headSensitivityLevel(level)) + (dir > 0 ? 1 : -1);
+    return HEAD_SENSITIVITY[Math.max(0, Math.min(HEAD_SENSITIVITY.length - 1, i))].level;
+  }
+  /** Display name, e.g. "Very high". */
+  function headSensitivityLabel(level) {
+    return HEAD_SENSITIVITY[headIdx(headSensitivityLevel(level))].label;
+  }
+
+  /** λ for a feature matrix (array of rows): α × mean diagonal of XᵀX; "off" → WebGazer's 1e-5. */
+  function ridgeLambda(rows, level) {
+    const alpha = SMOOTHING_LEVELS[smoothingLevel(level)];
+    if (!alpha || !rows || !rows.length || !rows[0]?.length) return WEBGAZER_RIDGE;
+    let sum = 0;
+    for (const r of rows) for (let j = 0; j < r.length; j++) sum += r[j] * r[j];
+    const meanDiag = sum / rows[0].length;
+    return Math.max(WEBGAZER_RIDGE, alpha * meanDiag);
+  }
+
+  /**
+   * Ridge weights for each target column: w = (XᵀX + λI)⁻¹ Xᵀy, solved ONCE per data
+   * change instead of on every camera frame (WebGazer's RidgeReg.predict re-solves both
+   * x and y each time). The arithmetic is WebGazer's own (vendor webgazer.js: IW.ridge,
+   * mat.mult, mat.LUDecomposition), step for step in the same order, so the weights,
+   * and therefore the predictions, come out bit-identical. Both columns share one LU
+   * factorisation; each column's substitution is independent, so that changes nothing.
+   * @param {number[][]} rows    feature rows (X), all the same length
+   * @param {Array<Array<number|number[]>>} targets  one array per output, each value
+   *        a number or a 1-element row ([x], as WebGazer stores screen positions)
+   * @returns {number[][]} one weight vector per target
+   */
+  function ridgeWeights(rows, targets, lambda) {
+    const n = rows.length, f = rows[0].length, t = targets.length;
+    // XᵀX + λI and Xᵀy, each sum accumulated over the rows in order (as mat.mult does).
+    const A = new Array(f);
+    for (let i = 0; i < f; i++) {
+      A[i] = new Array(f);
+      for (let j = 0; j < f; j++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) s += rows[k][i] * rows[k][j];
+        A[i][j] = s;
+      }
+    }
+    for (let i = 0; i < f; i++) A[i][i] = A[i][i] + lambda;
+    const B = new Array(f);
+    for (let i = 0; i < f; i++) {
+      B[i] = new Array(t);
+      for (let c = 0; c < t; c++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) { const y = targets[c][k]; s += rows[k][i] * (Array.isArray(y) ? y[0] : y); }
+        B[i][c] = s;
+      }
+    }
+    // LU decomposition with partial pivoting (mat.LUDecomposition, square case).
+    const LU = A; // A is ours; factorise in place
+    const piv = new Array(f);
+    for (let i = 0; i < f; i++) piv[i] = i;
+    const col = new Array(f);
+    for (let j = 0; j < f; j++) {
+      for (let i = 0; i < f; i++) col[i] = LU[i][j];
+      for (let i = 0; i < f; i++) {
+        const row = LU[i];
+        const kmax = Math.min(i, j);
+        let s = 0;
+        for (let k = 0; k < kmax; k++) s += row[k] * col[k];
+        row[j] = col[i] -= s;
+      }
+      let p = j;
+      for (let i = j + 1; i < f; i++) if (Math.abs(col[i]) > Math.abs(col[p])) p = i;
+      if (p !== j) {
+        const tmp = LU[p]; LU[p] = LU[j]; LU[j] = tmp; // whole-row swap = WebGazer's element swap
+        const q = piv[p]; piv[p] = piv[j]; piv[j] = q;
+      }
+      if (LU[j][j] !== 0) for (let i = j + 1; i < f; i++) LU[i][j] /= LU[j][j];
+    }
+    const X = piv.map((r) => B[r].slice());
+    for (let k = 0; k < f; k++) {
+      for (let i = k + 1; i < f; i++) for (let c = 0; c < t; c++) X[i][c] -= X[k][c] * LU[i][k];
+    }
+    for (let k = f - 1; k >= 0; k--) {
+      for (let c = 0; c < t; c++) X[k][c] /= LU[k][k];
+      for (let i = 0; i < k; i++) for (let c = 0; c < t; c++) X[i][c] -= X[k][c] * LU[i][k];
+    }
+    return Array.from({ length: t }, (_, c) => X.map((r) => r[c]));
+  }
+
   const api = {
     CALIB_POINTS, VALIDATION_POINTS, DATA_WINDOW, SAMPLES_PER_POINT, MAX_REDO_POINTS,
+    BLINK_LIMITS, blinkThreshold, median, MIN_CALIB_DOT_SAMPLES, lowSampleDots, calibDotArea, missedAreaText,
     SETTLE_MS, STRICT_MS, VALIDATE_SETTLE_MS, VALIDATE_COLLECT_MS, HEAD_VALIDATE_SETTLE_MS,
     VALIDATE_TARGET_SAMPLES, VALIDATE_MAX_COLLECT_MS, MIN_DOT_SAMPLES, MAX_UNCERTAINTY_DEG,
     STORE_VERSION, MAX_AGE_MS, PX_PER_CM, DEFAULT_DISTANCE_CM, GRADE_DEG, MIN_VALID_DOTS, VALIDATION_JITTER,
     summarizeDot, collectDone, pxToDeg, validationPlan, validationReport, redoTargets, restoreCheck, headNeutralCheck,
     poseMoved, typicalStepPx, validationCsvHeader, validationCsvRow, samplesCsvHeader, sampleCsvRows,
+    SMOOTHING_LEVELS, DEFAULT_SMOOTHING, WEBGAZER_RIDGE, smoothingLevel, ridgeLambda, ridgeWeights,
+    HEAD_SENSITIVITY, DEFAULT_HEAD_SENSITIVITY, headSensitivityLevel, headSensitivityGain,
+    stepHeadSensitivity, headSensitivityLabel,
   };
   NS.calibration = api;
 

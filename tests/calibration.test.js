@@ -297,3 +297,172 @@ test("typicalStepPx: a few small eye hops barely move it, unlike the RMS", () =>
   const typRise = C.typicalStepPx(withHops) - C.typicalStepPx(noise);
   assert.ok(typRise < rmsRise / 2, `typical +${typRise.toFixed(1)} px vs RMS +${rmsRise.toFixed(1)} px`);
 });
+
+// --- Smoothing (plan item G) -------------------------------------------------------
+test("smoothingLevel: known levels pass, anything else falls back to off", () => {
+  for (const l of ["off", "low", "medium", "high"]) assert.equal(C.smoothingLevel(l), l);
+  assert.equal(C.smoothingLevel("extreme"), "off");
+  assert.equal(C.smoothingLevel(undefined), "off");
+  assert.equal(C.smoothingLevel("toString"), "off"); // not an inherited property
+});
+
+test("ridgeLambda: off keeps WebGazer's 1e-5; levels scale with the data", () => {
+  // 3 rows × 2 features: sum of squares = 100+400+900+1600+2500+3600 = 9100 → mean diagonal 4550
+  const rows = [[10, 20], [30, 40], [50, 60]];
+  assert.equal(C.ridgeLambda(rows, "off"), 1e-5);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "low") - 4.55) < 1e-9);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "medium") - 45.5) < 1e-9);
+  assert.ok(Math.abs(C.ridgeLambda(rows, "high") - 455) < 1e-9);
+  // Doubling every pixel value ×4s the diagonal, and λ with it: same relative smoothing.
+  const twice = rows.map((r) => r.map((v) => 2 * v));
+  assert.ok(Math.abs(C.ridgeLambda(twice, "medium") / C.ridgeLambda(rows, "medium") - 4) < 1e-9);
+  // No calibration data yet → WebGazer's value, never NaN or 0.
+  assert.equal(C.ridgeLambda([], "high"), 1e-5);
+  assert.equal(C.ridgeLambda(null, "high"), 1e-5);
+  assert.equal(C.ridgeLambda([[0, 0]], "high"), 1e-5);
+});
+
+test("ridgeLambda: realistic WebGazer scale (150 samples × 120 pixels) gives a non-trivial λ", () => {
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rows = Array.from({ length: 150 }, () => Array.from({ length: 120 }, () => Math.floor(rand() * 256)));
+  const medium = C.ridgeLambda(rows, "medium");
+  // mean diagonal ≈ 150 × 255²/3 ≈ 3.2e6 → medium ≈ 3.2e4, i.e. ~10⁹ × WebGazer's 1e-5
+  assert.ok(medium > 2e4 && medium < 5e4, `medium λ = ${medium}`);
+});
+
+// WebGazer's own solver, cut out of the vendored bundle: ridgeWeights must match it
+// bit for bit, or caching the weights would change the predictions.
+function webgazerRidge() {
+  const src = require("node:fs").readFileSync(require.resolve("../src/vendor/webgazer.js"), "utf8");
+  const matStart = src.indexOf("xW={transpose(");
+  const matEnd = src.indexOf(",vW=xW", matStart);
+  const ridgeStart = src.indexOf("IW.ridge=function(");
+  const ridgeEnd = src.indexOf(",IW.setData=", ridgeStart);
+  assert.ok(matStart > 0 && matEnd > matStart && ridgeStart > 0 && ridgeEnd > ridgeStart,
+    "WebGazer's matrix code moved: re-check ridgeWeights against the new vendor file");
+  // eslint-disable-next-line no-new-func
+  return new Function(`const bW = null; const ${src.slice(matStart, matEnd)}; const vW = xW, IW = {};
+    ${src.slice(ridgeStart, ridgeEnd)}; return IW.ridge;`)();
+}
+
+test("ridgeWeights: identical to WebGazer's ridge solve at every smoothing level", () => {
+  const ridge = webgazerRidge();
+  const _log = console.log; console.log = () => {}; // WebGazer logs on near-singular input
+  try {
+    let seed = 11;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // Realistic shape: 150 samples × 120 equalised eye pixels, targets in screen px.
+    const rows = Array.from({ length: 150 }, () => Array.from({ length: 120 }, () => Math.floor(rand() * 256)));
+    const xs = rows.map(() => [Math.floor(rand() * 1920)]);
+    const ys = rows.map(() => [Math.floor(rand() * 1080)]);
+    for (const level of ["off", "low", "medium", "high"]) {
+      const lambda = C.ridgeLambda(rows, level);
+      const [wx, wy] = C.ridgeWeights(rows, [xs, ys], lambda);
+      assert.deepEqual(wx, ridge(xs, rows, lambda), `x weights, ${level}`);
+      assert.deepEqual(wy, ridge(ys, rows, lambda), `y weights, ${level}`);
+    }
+    // Fewer samples than features (early in calibration), plain-number targets.
+    const few = rows.slice(0, 20);
+    const [w] = C.ridgeWeights(few, [xs.slice(0, 20).map((v) => v[0])], 1e-5);
+    assert.deepEqual(w, ridge(xs.slice(0, 20), few, 1e-5));
+  } finally {
+    console.log = _log;
+  }
+});
+
+test("ridgeWeights: solves a small exact system", () => {
+  // X = I₂, λ = 1 → w = y / 2
+  const [w] = C.ridgeWeights([[1, 0], [0, 1]], [[[4], [6]]], 1);
+  assert.deepEqual(w, [2, 3]);
+});
+
+test("accuracy CSV: smoothing column after the original ones (old logs still parse)", () => {
+  const rep = C.validationReport([dot(50, 31), dot(40, 30), dot(60, 29), dot(55, 30), dot(45, 28)], { distanceCm: 55 });
+  const cols = C.validationCsvHeader().split(",");
+  assert.equal(cols.indexOf("smoothing"), cols.indexOf("sample_hz") + 1);
+  const cells = C.validationCsvRow(rep, { mode: "gaze", kind: "check", runId: "r2", smoothing: "medium" }).split(",");
+  assert.equal(cells.length, cols.length);
+  assert.equal(cells[cols.indexOf("smoothing")], "medium");
+  assert.equal(C.validationCsvRow(rep, { mode: "gaze" }).split(",")[cols.indexOf("smoothing")], "");
+});
+
+// --- Head Motion sensitivity ------------------------------------------------------
+{
+  const C = require("../src/content/calibration.js");
+  test("head sensitivity: five levels, normal = the original 1× tuning", () => {
+    assert.deepEqual(C.HEAD_SENSITIVITY.map((h) => h.level), ["very-low", "low", "normal", "high", "very-high"]);
+    assert.equal(C.headSensitivityGain("normal"), 1);
+    const gains = C.HEAD_SENSITIVITY.map((h) => h.gain);
+    assert.deepEqual([...gains].sort((a, b) => a - b), gains, "gain rises with sensitivity");
+    for (const h of C.HEAD_SENSITIVITY) {
+      // turn needed ≈ 12° / gain; the label's degrees must match the gain within 1°
+      assert.ok(Math.abs(12 / h.gain - h.deg) <= 1, h.level);
+    }
+  });
+  test("head sensitivity: unknown values fall back to normal", () => {
+    for (const v of [undefined, null, "", "max", "HIGH", 3]) {
+      assert.equal(C.headSensitivityLevel(v), "normal", String(v));
+      assert.equal(C.headSensitivityGain(v), 1);
+    }
+  });
+  test("head sensitivity: steps one level and stops at the ends", () => {
+    assert.equal(C.stepHeadSensitivity("normal", 1), "high");
+    assert.equal(C.stepHeadSensitivity("normal", -1), "low");
+    assert.equal(C.stepHeadSensitivity("very-high", 1), "very-high");
+    assert.equal(C.stepHeadSensitivity("very-low", -1), "very-low");
+    assert.equal(C.stepHeadSensitivity(undefined, 1), "high", "unknown counts as normal");
+    assert.equal(C.headSensitivityLabel("very-high"), "Very high");
+  });
+}
+
+// --- Bottom of the screen unreachable (18 Dec): the blink test refused every frame on
+// the bottom calibration dots for some people (looking down lowers the lids, from a
+// camera above the screen the eyes look half closed), so the model never learned there.
+test("blink test: from the person's own open eyes, not one fixed line", () => {
+  // Nothing measured yet → the old fixed values.
+  assert.equal(C.blinkThreshold(null, false), 0.125);
+  assert.equal(C.blinkThreshold(null, true), 0.06);
+  // Narrow eyes (open 0.20): looking down at 0.11 used to count as a blink; now it doesn't.
+  assert.ok(0.11 >= C.blinkThreshold(0.2, false));
+  // A real blink (lids nearly touching) is still refused, strict and relaxed.
+  assert.ok(0.03 < C.blinkThreshold(0.2, false));
+  assert.ok(0.03 < C.blinkThreshold(0.2, true));
+  // Wide eyes never get a stricter line than before.
+  assert.equal(C.blinkThreshold(0.5, false), 0.125);
+  assert.equal(C.blinkThreshold(0.5, true), 0.06);
+  // Relaxed (after a few seconds on a dot) only refuses nearly closed eyes.
+  assert.ok(C.blinkThreshold(0.3, true) < C.blinkThreshold(0.3, false));
+});
+
+test("median ignores non-numbers", () => {
+  assert.equal(C.median([0.3, NaN, 0.1, 0.2]), 0.2);
+  assert.equal(C.median([0.1, 0.2, 0.3, 0.4]), 0.25);
+  assert.equal(C.median([]), null);
+});
+
+test("calibration dots short of samples are found and named by screen area", () => {
+  const counts = [12, 12, 0, 12, 12, 12, 12, 3, 5]; // the bottom row (dots 3, 8, 9) starved
+  const low = C.lowSampleDots(counts);
+  assert.deepEqual(low, [2, 7, 8]);
+  assert.equal(C.missedAreaText(low), "the bottom of the screen");
+  assert.equal(C.calibDotArea(7), "bottom-left");
+  assert.equal(C.calibDotArea(0), "centre");
+  assert.equal(C.missedAreaText([5]), "the top of the screen");
+  assert.equal(C.missedAreaText([0, 6]), "the centre and top-right areas");
+  assert.deepEqual(C.lowSampleDots([12, 12, 12, 12, 12, 12, 12, 12, 12]), []);
+});
+
+test("accuracy CSV: calibration dot counts, short dots and open-eye ratio at the end", () => {
+  const rep = C.validationReport([dot(50, 31), dot(40, 30), dot(60, 29), dot(55, 30), dot(45, 28)], { distanceCm: 55 });
+  const cols = C.validationCsvHeader().split(",");
+  assert.deepEqual(cols.slice(-3), ["calib_dot_n", "calib_low_dots", "open_eye_ratio"]);
+  const cells = C.validationCsvRow(rep, { mode: "gaze", kind: "calibration", calibDots: [12, 12, 0, 12, 12, 12, 12, 3, 5], lowDots: [2, 7, 8], openEyeRatio: 0.21234 }).split(",");
+  assert.equal(cells.length, cols.length);
+  assert.equal(cells[cols.indexOf("calib_dot_n")], "12 12 0 12 12 12 12 3 5");
+  assert.equal(cells[cols.indexOf("calib_low_dots")], "3 8 9");
+  assert.equal(cells[cols.indexOf("open_eye_ratio")], "0.212");
+  const plain = C.validationCsvRow(rep, { mode: "gaze", kind: "check" }).split(",");
+  assert.equal(plain.length, cols.length);
+  assert.equal(plain[cols.indexOf("calib_dot_n")], "");
+});

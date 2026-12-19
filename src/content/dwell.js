@@ -1,6 +1,6 @@
 // Drishti 2.0 — Dwell state machine (plan §4)
 //
-//   IDLE ──point enters zone──▶ HOVER ──dwell 750ms──▶ CONFIRM(fill ring) ──▶ FIRE
+//   IDLE ──point enters zone──▶ HOVER ──dwell 1 s──▶ CONFIRM(fill ring) ──▶ FIRE
 //     ▲                           │                                            │
 //     └────────point leaves───────┘◀──────────── cooldown 400ms ──────────────┘
 //
@@ -19,6 +19,41 @@
   const log = (...a) => NS.log?.(...a);
 
   const STATE = { IDLE: "IDLE", HOVER: "HOVER", COOLDOWN: "COOLDOWN" };
+
+  // User-adjustable dwell time (Tara settings page, or voice "dwell slower/faster").
+  // Default 1 s (was 0.75 s: testers found things fired too fast); the range covers fast
+  // experienced users up to tremor / shaky pointers.
+  const DWELL_RANGE = { min: 500, max: 2000, def: 1000, voiceStep: 250 };
+  const OLD_DEFAULT_MS = 750;
+
+  /**
+   * One-time move to the new 1 s default for people who never chose a dwell time
+   * (their saved 750 is just the old default). Returns a settings patch, or null.
+   * dwellChosen is set whenever the user changes it (settings slider or voice).
+   */
+  function dwellDefaultPatch(s) {
+    if (!s || s.dwellDefault === DWELL_RANGE.def) return null;
+    const patch = { dwellDefault: DWELL_RANGE.def };
+    if (!s.dwellChosen && (s.dwellMs === undefined || Number(s.dwellMs) === OLD_DEFAULT_MS)) patch.dwellMs = DWELL_RANGE.def;
+    return patch;
+  }
+
+  /**
+   * How long a zone takes to fire. A zone can ask to be slower than the sidebar:
+   * dwellScale (e.g. 2 = twice the user's dwell time, at most maxMs).
+   */
+  function zoneDwellMs(zone, dwellMs) {
+    const scale = Number(zone?.dwellScale);
+    if (!(scale > 0) || scale === 1) return dwellMs;
+    return Math.min(zone.maxDwellMs || 3000, Math.round(dwellMs * scale));
+  }
+
+  /** A dwell time in ms, clamped to DWELL_RANGE and rounded to 10 ms; junk → the default. */
+  function clampDwellMs(v) {
+    const n = Number(v);
+    if (v === null || v === "" || !Number.isFinite(n)) return DWELL_RANGE.def;
+    return Math.round(Math.min(DWELL_RANGE.max, Math.max(DWELL_RANGE.min, n)) / 10) * 10;
+  }
 
   // Sticky buttons (review problem 6). Gaze and head pointers jitter; without this,
   // a pointer on the border between two buttons flips between them and the dwell
@@ -56,8 +91,8 @@
      * @param {(info:object)=>void} opts.onState  called every tick with {state, zoneId, progress}
      * @param {(zone:object)=>void} opts.onFire   called once when a zone fires
      */
-    constructor({ dwellMs = 750, cooldownMs = 400, onState, onFire }) {
-      this.dwellMs = dwellMs;
+    constructor({ dwellMs = DWELL_RANGE.def, cooldownMs = 400, onState, onFire }) {
+      this.dwellMs = clampDwellMs(dwellMs);
       this.cooldownMs = cooldownMs;
       this.onState = onState || (() => {});
       this.onFire = onFire || (() => {});
@@ -76,6 +111,15 @@
 
     setZones(zones) {
       this.zones = zones;
+    }
+
+    /**
+     * Change the dwell time live. Progress is a 0–1 fraction, so a dwell already under
+     * way simply continues at the new speed. Returns the time actually applied.
+     */
+    setDwellMs(ms) {
+      this.dwellMs = clampDwellMs(ms);
+      return this.dwellMs;
     }
 
     /** Feed a viewport point (mouse now, gaze later). */
@@ -99,6 +143,13 @@
     stop() {
       this._running = false;
       this._reset(STATE.IDLE);
+    }
+
+    /** Drop the ring in progress (e.g. the tiles were rebuilt with the same ids). */
+    cancel() {
+      if (this.state === STATE.COOLDOWN) return;
+      this._reset(STATE.IDLE);
+      this._emit(0);
     }
 
     _reset(state) {
@@ -125,10 +176,32 @@
         return null;
       }
 
-      // 2. Gaze input: Wide 35% horizontal Voronoi acquisition, made sticky
+      // 2. Gaze input. Zones marked `exact` (the start page's big tiles) count only
+      // inside their own box (plus `pad`, or 40 px for the one being dwelled), and win
+      // over the sidebar's wide band: without this, looking at the clock above the
+      // Search tile filled Search, and the band reached over the right-hand tiles.
+      let exactHit = null;
+      for (const z of this.zones) {
+        if (!z.exact) continue;
+        const r0 = z.getRect();
+        if (!r0) continue;
+        const r = r0.rawRect || r0; // the real button, never the sidebar's wide band
+        const pad = z.id === this.zoneId ? 40 : (z.pad ?? 16);
+        if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+          if (z.id === this.zoneId) { exactHit = z; break; }
+          exactHit = exactHit || z;
+        }
+      }
+      if (exactHit) {
+        this._challenger = null;
+        return exactHit;
+      }
+
+      // Wide 35% horizontal Voronoi acquisition (sidebar), made sticky
       const cands = [];
 
       for (const z of this.zones) {
+        if (z.exact) continue;
         const r = z.getRect();
         if (!r) continue;
 
@@ -175,11 +248,17 @@
           this.zoneId = zone.id;
           this.state = STATE.HOVER;
           this.progress = 0;
+          this.zoneSince = now;
         }
 
         // Accumulate progress, but not while another button is challenging the lock
         // (the user has probably moved on; don't let the old button fire meanwhile).
-        if (!this._challenger) this.progress = Math.min(1, this.progress + dt / this.dwellMs);
+        // A zone with startDelayMs only starts filling once the pointer has RESTED on it
+        // that long, so sweeping across big tiles on the way somewhere doesn't count.
+        const resting = now - (this.zoneSince ?? now) >= (zone.startDelayMs || 0);
+        if (!this._challenger && resting) {
+          this.progress = Math.min(1, this.progress + dt / zoneDwellMs(zone, this.dwellMs));
+        }
 
         if (this.progress >= 1) {
           // FIRE
@@ -218,6 +297,9 @@
 
   NS.DwellEngine = DwellEngine;
   NS.DWELL_STATE = STATE;
+  NS.DWELL_RANGE = DWELL_RANGE;
+  NS.clampDwellMs = clampDwellMs;
+  NS.dwellDefaultPatch = dwellDefaultPatch;
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine };
+  if (typeof module !== "undefined" && module.exports) module.exports = { chooseZone, DwellEngine, DWELL_RANGE, clampDwellMs, dwellDefaultPatch, zoneDwellMs };
 })();

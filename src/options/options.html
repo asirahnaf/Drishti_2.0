@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Drishti 2.0 — Settings</title>
+  <title>Tara — Settings</title>
   <style>
     body { font: 18px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #1b1b1b; }
     h1 { font-size: 28px; margin-bottom: 4px; }
@@ -19,11 +19,49 @@
     #status.err { color: #b00020; }
     #status.ok { color: #137333; }
     code { background: #f1f1f1; padding: 1px 6px; border-radius: 4px; }
+    input[type=range] { padding: 0; border: 0; height: 44px; accent-color: #1a73e8; }
+    .dwell-value { font-size: 24px; font-weight: 700; }
+    .choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+    .choices button { font-size: 16px; padding: 12px 4px; background: #e0e0e0; color: #1b1b1b; border: 2px solid transparent; line-height: 1.2; }
+    .choices button small { display: block; font-size: 13px; color: #555; margin-top: 2px; }
+    .choices button[aria-checked=true] { background: #1a73e8; color: #fff; border-color: #0b4fb3; }
+    .choices button[aria-checked=true] small { color: #e8f0fe; }
+    .choices button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+    .sites-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px 12px; margin-top: 10px; }
+    .sites-grid input { margin-top: 0; font-size: 18px; padding: 10px; }
+    .sites-grid .head { font-weight: 600; font-size: 16px; color: #555; }
+    .scale { display: flex; justify-content: space-between; color: #555; font-size: 15px; }
   </style>
 </head>
 <body>
-  <h1>Drishti 2.0 — Settings</h1>
+  <h1>Tara — Settings</h1>
   <p class="hint">Your caregiver or helper fills this in once. Saved only in this browser.</p>
+
+  <h2>Dwell time</h2>
+  <p>How long the pointer (eyes, head or mouse) must rest on a big button before it fires.</p>
+  <label for="dwell">Dwell time: <span id="dwellValue" class="dwell-value">1.0 s</span></label>
+  <input id="dwell" type="range" min="500" max="2000" step="50" value="1000" aria-describedby="dwellHint" />
+  <div class="scale" aria-hidden="true"><span>0.5 s · faster</span><span>2.0 s · safer</span></div>
+  <div id="dwellHint" class="hint">Shorter is quicker but fires by accident more easily. Longer is safer for tremor or a shaky pointer. Saved at once and used in every open tab. By voice: <code>dwell slower</code> / <code>dwell faster</code>.</div>
+  <div id="dwellStatus" class="hint" role="status" aria-live="polite"></div>
+
+  <h2>Head sensitivity</h2>
+  <p>For Head Motion mode: how far you need to turn your head to move the pointer across the screen.</p>
+  <div id="headChoices" class="choices" role="radiogroup" aria-label="Head sensitivity" aria-describedby="headHint"></div>
+  <div id="headHint" class="hint">Higher needs smaller movements and is less tiring, but small shakes move the pointer more. Lower needs bigger movements and is steadier, which helps with tremor. Saved at once. By voice: <code>head more sensitive</code> / <code>head less sensitive</code>.</div>
+  <div id="headStatus" class="hint" role="status" aria-live="polite"></div>
+
+  <h2>Start page tiles</h2>
+  <p>Tara's start page opens with the browser and in every new tab. It has six big site tiles that open by looking at them.</p>
+  <div id="sitesGrid" class="sites-grid">
+    <div class="head">Name</div><div class="head">Web address</div>
+  </div>
+  <div class="hint">Leave a row empty to have fewer tiles. Only web addresses (https://…) are allowed.</div>
+  <div class="row">
+    <button id="saveSites" type="button">Save tiles</button>
+    <button id="resetSites" type="button" class="secondary">Back to the usual six</button>
+  </div>
+  <div id="sitesStatus" class="hint" role="status" aria-live="polite"></div>
 
   <h2>Send to caregiver</h2>
   <p>Saying <code>send to caregiver</code> opens WhatsApp Web in a new tab, with the page title and link already typed in a chat to this number. Nothing is sent until someone presses Send.</p>
@@ -42,6 +80,9 @@
   <div id="status" role="status" aria-live="polite"></div>
 
   <script src="../content/share.js"></script>
+  <script src="../content/dwell.js"></script>
+  <script src="../content/calibration.js"></script>
+  <script src="../start/start.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

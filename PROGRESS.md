@@ -1,4 +1,6 @@
-# Drishti 2.0 — Progress & Resume Notes
+# Tara — Progress & Resume Notes
+
+> **Renamed (2026-12-13):** the project is now **Tara** (formerly the working name *Project Drishti*). Users see "Tara" (extension name, settings page, toasts, saved files `tara-*.csv` / `tara-screenshot-*.png`, wake word "Hey Tara"). Internal identifiers keep `drishti` on purpose — `window.Drishti`, the `drishti:settings` storage key, `drishti:*` message types, the `drishti-gaze` port and the `drishti` IndexedDB — so saved settings and calibrations survive the rename. Older notes below still say Drishti.
 
 **Last worked:** 2026-12-08
 **Resume at:** item 7 (measurement phase / user study) in the review-fix plan below. Gaze, calibration with validation, head mode, voice, link hints, dictation, Quick Talk and the tracking-quality HUD are all built and merged to `main`.
@@ -29,6 +31,22 @@ history and is refreshed in step 9.)
 | 6 | **Tracking-quality HUD, part 2** — uncertainty bubble around the gaze cursor, accuracy-drift estimate from button fires, quick 3-dot recalibration | ✅ `16df0c2` |
 | 6b | **Simplification after the first Edge runs** — hostile-page tests for the private gaze-frame channel (`ba842b8`); hand gestures and their 31 MB model removed (`ec3d3be`); Share button removed (`c8c4ac7`); honest pointer-noise warning instead of "keep your head still" (`388c67a`); larger header controls (`fe47fbc`); big **Quick Talk** dwell button replaces Audio (`a1df81a`) — read-aloud stays on voice | ✅ |
 | 6c | **Voice tracking on/off + share to caregiver** (branch `feature/voice-tracking-share`) — voice *"eye / head tracking on"*, *"turn on camera"*, *"stop tracking"* (same path as the Gaze toggle); *"copy link"* copies only; *"share"* / `Alt + S` share window then copy; *"send to caregiver"* opens WhatsApp Web with title + link typed (user presses Send); settings page for the caregiver's name and number (*"caregiver settings"*) | 🔄 Built, awaiting Edge test |
+| 6d | **G: gaze smoothing setting** (branch `feature/smoothing-setting`) — voice *"smoothing off / low / medium / high"* sets WebGazer's ridge λ to α × mean diagonal of XᵀX (α = 0 / 0.001 / 0.01 / 0.1; a fixed λ like 10⁻³ would be ~10⁹× too small to matter); level shown on the accuracy card and logged (accuracy CSV `smoothing`, tracking log `smoothing`, `ridge_lambda`). Synthetic check: low/medium halve jitter, high adds a steady offset. **Edge, 9 Dec:** jitter off 686–985 px → low 487–683 → medium 381 → high 301; error unchanged within ± (197–239 px); medium/high pull points toward the centre; off/low runs "unreliable" (scatter), medium/high graded. **Speed:** tracker 5 Hz, camera 17–30 fps; each ~200 ms loop = FaceMesh 110–125 ms + ridge solve 40–48 ms. WebGazer re-solved the ridge system twice per frame; now solved once per data change (`ridgeWeights`, WebGazer's arithmetic, test-verified bit-identical). **Next:** re-run after GPU/power checks, then pick the default (medium likely) | 🔄 Built, Edge runs in progress |
+| 6e | **Adjustable dwell time** — slider on the Tara settings page (0.5–2.0 s, default 0.75 s) and voice "dwell slower" / "dwell faster" (±0.25 s); open tabs update live; tests in `dwell.test.js` and `voice-parser.test.js` | ✅ |
+| 6f | **One keyboard-shortcut table** — `shortcuts.js` + a single listener replace 8; physical-key matching (works on Bengali/any layout), AltGr/Shift/Meta and key-repeat ignored; test keeps the README table in sync with the code | ✅ |
+| 6g | **Head sensitivity setting** — five levels (about ±22° to ±6° of head turn across the screen; Normal = the original tuning) on the settings page and by voice ("head more/less sensitive", "head sensitivity high"); open tabs update live; voice change re-centres; tests in `calibration.test.js` and `voice-parser.test.js` | ✅ |
+| 6h | **Results card closes hands-free** — the card after calibration / accuracy check / touch-up only said "Space or Esc: close". Now: dwellable Close button (and Not now for the touch-up → calibration offer), voice "close" / "not now", a countdown bar for the 8 s auto-close; the "not now" window is 8 s instead of 4 s | ✅ |
+| 6i | **Microphone allowed once, not per website** — speech recognition moved from the web page into Tara's extension frame (frame.js), whose mic permission belongs to Tara: tested in a fresh Edge profile, one Allow in the frame on example.com made the frame allowed on Wikipedia and a never-visited site. Falls back to in-page listening where a site's Permissions-Policy blocks the mic in frames or the frame doesn't load (not when the user refused Tara); tests in `voice-engine.test.js` | ✅ |
+| 6j | **Links by gaze** — 4th big sidebar button "Links": pick a screen area (A–D, shaded on the page), then one of up to 5 numbered link tiles matching badges on the page; main-content links first, duplicates removed, More / Areas / Next screen / Close; highlight before firing; voice "links menu"; page text set as text only; tests in `link-picker.test.js` | ✅ |
+| 6k | **Tara start page** — replaces the new-tab page (also the startup page), so gaze-only users have Tara from the first window: same scripts as websites (sidebar, gaze, voice); big dwell tiles for Search (dictation → Google), six favourite sites (carer-editable on the settings page, http(s) only, browser favicons or a letter), Quick Talk and Calibrate; clock, greeting, status chips, rotating voice tip, first-time hint, reduced-motion support; tests in `start-page.test.js` (incl. script list in step with the manifest). Needs one *Keep changes* click by a carer | ✅ |
+| 6l | **Hands-free gaps closed** — 5th sidebar button **More** (Back, Next tab, Close tab, Pause → one Resume tile, Voice on/off, Eye/Head mode, Exit full screen); Up / Down and voice scrolling move the panel last looked at (web-app chat lists, inboxes), else the page, else the biggest panel; full screen keeps the sidebar inside the full-screen element (bare video / iframe: leave full screen while gaze is on); tests in `more-menu.test.js`, `scroll.test.js` | ✅ |
+| 6m | **Steady gaze pointer** — eye gaze now goes through an adaptive fixation filter (`gaze-filter.js`): average while the eyes rest, jump after 3 agreeing points, follow short hops, ignore single wild points; radius 2.8 σ of measured noise (90–240 px). Simulated shake at σ 50 px: 67 → 3.5 px, settle 1.7 → 0.07 s; Edge synthetic test 63 → 4 px. Head mode keeps Accela. HUD shows shake before → after; log adds `steady_px`, `fix_radius_px`, `noise_sigma_px`. Not yet measured with a real webcam | ✅ |
+| 6n | **Gaze pointer glides** — the eye-gaze pointer no longer teleports to each new fixation: `Glide` (gaze-filter.js) eases it there on the screen refresh (τ 45 ms, ~90% in 0.1 s, lands in ~0.25 s); drawn pointer and dwell point both follow it; clock restarts after a rest so the first frame can't jump; Edge: a 680 px jump now takes ~12 frames, largest step 139 px | ✅ |
+| 6o | **Slower, from tester feedback** — start page tiles: 1.5 s grace after the page appears, 2× dwell time (max 3 s), ring starts only after 0.35 s rest (`zone.dwellScale` / `startDelayMs` in the dwell engine); default dwell 0.75 → 1 s (one-time move for people who never chose one; `dwellChosen` kept); **More → Caregiver** tile = voice "send to caregiver" | ✅ |
+| 6p | **Tracking panel out of the way** — eye mode grades "pointer is noisy" on the filtered pointer (`steadyPx`, warn > 15 px) instead of the raw webcam signal (always > 70 px, which kept the card open after every calibration); automatic note is one line, full card only when pinned (Alt+H / "show tracking" / Details); "hide tracking" keeps it closed, saved as `hudHidden` | ✅ |
+| 6q | **Scroll steps that can't trap a target** — Up/Down move 80% of the box; reversing halves the step (min 10%, reset after 5 s or on another panel). Found in the study dry run: with fixed 742 px steps, a 120 px target under the 132 px task bar swapped between just-hidden positions forever (scroll trial 3 always timed out) | ✅ |
+| 6r | **Whole-project review fixes (17 Dec)** — start tiles count only inside the tile for gaze and beat the sidebar band; sidebar edges measured live (Down reachable after resize/F11); camera switched off after a 30 s start timeout and when the tab is hidden during start; precision_px / steady_px use one statistic (1.2 × median, jumps ≥ 250 px out); dictation send only from the text box's own form/container (never X's Repost); Resume only on its button, slower; links / quick talk wait while paused; "close" on the calibrate-now card = not now; link picker rescans only on page scroll and drops a filling ring; hide tracking works with tracking off; HUD timers reset; stale calibration reply ignored after a fast mode switch; voice "new tab" opens the start page; README Accela numbers corrected | ✅ |
+| 6s | **Pointer couldn't go below the middle (18 Dec)** — calibration's fixed "eyes open" line (EAR 0.125) refused every frame on the bottom dots when looking down made the eyes look closed (camera above the screen, glasses), so the model never learned the lower half. Blink line now set from the person's own open eyes (centre dot), relaxed after 3 s; dots with < 6 samples retried once, then the card names the missed area and the calibration isn't saved; log gains `calib_dot_n`, `calib_low_dots`, `open_eye_ratio` | ✅ |
 | 7 | Measurement phase — user study (validation error, throughput, task time, voice accuracy, SUS, NASA-TLX) | ⬜ |
 | 8 | Update thesis + viva cheat sheet numbers to match the final code | ⬜ |
 | 9 | Docs cleanup (README duplicates and broken links, this file) | ✅ README/manifest/PROGRESS realigned with the code (Dec 2026) |
@@ -51,7 +69,7 @@ history and is refreshed in step 9.)
 - **Browsers:** Chrome **+ Edge** both supported (same folder/code — see
   `src/content/platform.js` for the normalized `chrome`/`browser` handle).
 - **MVP target sites:** YouTube (Tier 1) + **Mastodon** (Tier 2).
-- **Dwell defaults:** 750 ms dwell, 400 ms cooldown (seeded in the service worker).
+- **Dwell defaults:** 1 s dwell (was 750 ms until Dec 2026; testers found it too fast), 400 ms cooldown (seeded in the service worker). Start page tiles take twice the dwell time.
 - **Gaze engine:** WebGazer 1.7.3 (vendored) + MediaPipe FaceMesh (bundled locally),
   runs in an **extension-origin iframe**, NOT in the page/content-script context.
 
@@ -77,10 +95,13 @@ history and is refreshed in step 9.)
 ## What works right now
 
 Sidebar (right edge): **Gaze / Voice** toggles, the **Eye Gaze ↔ Head Motion** switcher, and three big
-dwell buttons — **Up, Quick Talk, Down**. Dwell ring fills on gaze or mouse; green flash on fire.
+dwell buttons — **Up, Links, Quick Talk, More, Down**. Dwell ring fills on gaze or mouse; green flash on fire.
 
-- **Up / Down** — scroll the page.
+- **Up / Down** — scroll the panel you last looked at (80% steps, halved on each reversal).
+- **Links** — click links by gaze alone (screen area → numbered tiles).
 - **Quick Talk** — opens the AAC phrase drawer (Yes, No, Water, Help!, Thanks, Back).
+- **More** — Back, Next tab, Close tab, Caregiver, Pause / Resume, Voice on/off, Eye / Head mode, Exit full screen.
+- **Start page** — Tara replaces the new tab page (search, six sites, Quick Talk, Calibrate).
 - **Voice** — navigation, site search, link hints ("show links" → "click 4"), dictation, tab control,
   read aloud, share / copy link, send to caregiver (WhatsApp), tracking on / off, like, screenshot,
   calibrate, recenter, HUD.
@@ -208,7 +229,7 @@ no `unsafe-eval` is needed and we keep the current CSP. Worth a quick test.
 
 ---
 
-## Files (current)
+## Files (old snapshot, history — see the README for the current file tree)
 
 ```
 manifest.json                          MV3. content_scripts: platform→dwell→sidebar→gaze→content.
@@ -248,7 +269,7 @@ nothing else in the app needs to change when we finish Step 3.
 
 ---
 
-## STEP 5 PLAN — next after Step 3 (Audio layer)
+## (history) STEP 5 PLAN — superseded (the Audio / Comment / Reply buttons it mentions were removed)
 
 Voice input for Comment/Reply + read-aloud already exists (Audio button).
 - SpeechRecognition (Web Speech API) for dictation; wire to Comment/Reply zones.
@@ -273,7 +294,7 @@ Voice input for Comment/Reply + read-aloud already exists (Audio button).
 
 ## Open questions still pending (§10 of the plan)
 
-- Dwell default 750 ms — revisit after real gaze testing (may need longer).
+- Dwell default: raised to 1 s (Dec 2026, tester feedback); confirm with the study's data.
 - Which Tier 3 (no-API) site matters most → first scrape adapter (Step 9).
 - Live Share signaling server host (self-host vs managed) → Step 8.
 - Privacy stance on cloud speech + telemetry.

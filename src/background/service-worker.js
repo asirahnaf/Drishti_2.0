@@ -25,9 +25,10 @@ const MSG = {
 
 const MAX_DATA_URL = 2_000_000; // Chrome's URL length limit is 2 MB
 
-// New tabs open a real web page, not the browser's new-tab page: extensions cannot
-// run on edge://newtab, so voice control would be lost there.
-const NEW_TAB_URL = "https://www.google.com";
+// New tabs open Tara's start page (src/start), where the sidebar and voice work. Opened
+// by its own address, so it works even if the browser kept its own new-tab page
+// (Edge asks "Keep changes?" for the manifest's newtab override).
+const NEW_TAB_URL = ext.runtime.getURL("src/start/start.html");
 
 /** Voice tab control. index is 1-based; -1 = last tab. */
 async function tabCommand({ op, index, url, query }, senderTab) {
@@ -67,14 +68,17 @@ async function tabCommand({ op, index, url, query }, senderTab) {
 
 // Defaults locked from the plan (§10 open questions): dwell 750ms, cooldown 400ms.
 const DEFAULT_SETTINGS = {
-  dwellMs: 750,
+  dwellMs: 1000, // see DWELL_RANGE in dwell.js (was 750; dwellDefaultPatch moves old defaults once)
   cooldownMs: 400,
   sidebarEnabled: true,
   gazeEnabled: false, // mouse-driven until Step 3 wires WebGazer
   voiceEnabled: false,
   trackingMode: "gaze", // "gaze" (iris eye tracking) or "head" (3D head pose)
+  smoothing: "off", // gaze smoothing (WebGazer ridge λ): off / low / medium / high (plan item G)
+  headSensitivity: "normal", // Head Motion: very-low / low / normal / high / very-high (settings page or voice)
   caregiverName: "", // "send to caregiver" (set on the options page)
   caregiverPhone: "", // international digits only, e.g. 8801712345678; "" = pick a contact
+  hudHidden: false, // "hide tracking": the tracking panel never opens on its own (dot only)
   debug: false, // verbose console logging in content scripts (see drishtiDebug below)
 };
 
@@ -108,9 +112,9 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case MSG.SAVE_FILE: {
-      // Only plain-text exports with a safe, Drishti-prefixed file name.
+      // Only plain-text exports with a safe, "tara-"-prefixed file name.
       const name = String(message.filename || "");
-      if (!/^drishti-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
+      if (!/^tara-[\w.-]+\.(csv|txt)$/.test(name) || typeof message.text !== "string") {
         sendResponse({ ok: false, error: "invalid export" });
         return false;
       }
@@ -161,7 +165,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         if (ext.downloads) {
-          const filename = `drishti-screenshot-${Date.now()}.png`;
+          const filename = `tara-screenshot-${Date.now()}.png`;
           ext.downloads.download({ url: dataUrl, filename, saveAs: false }, (downloadId) => {
             const dlErr = ext.runtime.lastError;
             if (dlErr) {
