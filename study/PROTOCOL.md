@@ -37,8 +37,12 @@ and `report.md` (mean (SD), median, Wilcoxon signed-rank tests).
 ## Consent and ethics
 
 - Read the information sheet aloud; get the signed consent form before anything else.
-- Say clearly: the camera image is processed on the laptop and never saved or sent anywhere;
-  only numbers (head angles, timings, answers) are saved, under a participant number, not a name.
+- Say clearly: the camera image is processed on the laptop; no video is saved or sent anywhere.
+  The study files hold head angles, timings, answers and the dictated sentences, under a
+  participant number, not a name.
+- Also say: to reuse a calibration, Tara keeps very small grey pictures of the eyes (10×6 pixels)
+  inside the browser on this laptop. They are not study data. After the session, say
+  "forget calibration" to delete them, and tell the participant it is done.
 - The participant can stop at any time without giving a reason. Offer a break after each condition.
 - Keep the consent forms (with names) apart from the data (with participant numbers only).
 - Use whatever approval your department requires before running real participants.
